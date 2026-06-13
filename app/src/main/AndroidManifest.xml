@@ -1,16 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Read the user's photos to display them in the swipe deck. -->
+    <!-- Read the user's photos and videos to display them in the swipe deck. -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
-
-    <!-- Allows trashing media without a per-action confirmation dialog (Android 12+).
-         Granted by the user from a dedicated system settings screen. -->
-    <uses-permission android:name="android.permission.MANAGE_MEDIA" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <!-- Android 14+: lets the app work even if the user grants access to a selected subset. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
 
     <!-- This app never accesses the network. The INTERNET permission is intentionally absent. -->
 
     <application
+        android:name=".SiftApplication"
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"

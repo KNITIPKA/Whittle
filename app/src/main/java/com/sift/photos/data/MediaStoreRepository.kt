@@ -5,53 +5,74 @@ import android.content.Context
 import android.content.IntentSender
 import android.net.Uri
 import android.provider.MediaStore
+import android.provider.MediaStore.Files.FileColumns
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Reads images from [MediaStore] and builds trash requests.
+ * Reads images and videos from [MediaStore] and builds trash requests.
  *
- * When the user has granted the MANAGE_MEDIA special permission, the system
- * lets [MediaStore.createTrashRequest] proceed without showing a per-action
- * confirmation dialog — so a whole batch can be trashed silently.
+ * Deletion uses [MediaStore.createTrashRequest], which on standard read
+ * permissions shows a single system confirmation for the whole batch and then
+ * moves the items to the recoverable system trash.
  */
 class MediaStoreRepository(private val context: Context) {
 
-    /** Whether this app may manage media without repeated confirmation dialogs. */
-    fun canManageMedia(): Boolean = MediaStore.canManageMedia(context)
-
-    suspend fun loadImages(): List<PhotoItem> = withContext(Dispatchers.IO) {
-        val collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
+    suspend fun loadMedia(): List<MediaItem> = withContext(Dispatchers.IO) {
+        val collection = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
         val projection = arrayOf(
-            MediaStore.Images.Media._ID,
-            MediaStore.Images.Media.DISPLAY_NAME,
-            MediaStore.Images.Media.BUCKET_DISPLAY_NAME,
-            MediaStore.Images.Media.DATE_ADDED,
-            MediaStore.Images.Media.SIZE,
+            FileColumns._ID,
+            FileColumns.DISPLAY_NAME,
+            FileColumns.BUCKET_DISPLAY_NAME,
+            FileColumns.DATE_ADDED,
+            FileColumns.SIZE,
+            FileColumns.MEDIA_TYPE,
+            FileColumns.DURATION,
         )
-        val sortOrder = "${MediaStore.Images.Media.DATE_ADDED} DESC"
+        val selection = "${FileColumns.MEDIA_TYPE} = ? OR ${FileColumns.MEDIA_TYPE} = ?"
+        val selectionArgs = arrayOf(
+            FileColumns.MEDIA_TYPE_IMAGE.toString(),
+            FileColumns.MEDIA_TYPE_VIDEO.toString(),
+        )
+        val sortOrder = "${FileColumns.DATE_ADDED} DESC"
 
-        val items = ArrayList<PhotoItem>()
-        context.contentResolver.query(collection, projection, null, null, sortOrder)?.use { cursor ->
-            val idCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
-            val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
-            val bucketCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.BUCKET_DISPLAY_NAME)
-            val dateCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_ADDED)
-            val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.SIZE)
+        val items = ArrayList<MediaItem>()
+        context.contentResolver
+            .query(collection, projection, selection, selectionArgs, sortOrder)
+            ?.use { cursor ->
+                val idCol = cursor.getColumnIndexOrThrow(FileColumns._ID)
+                val nameCol = cursor.getColumnIndexOrThrow(FileColumns.DISPLAY_NAME)
+                val bucketCol = cursor.getColumnIndexOrThrow(FileColumns.BUCKET_DISPLAY_NAME)
+                val dateCol = cursor.getColumnIndexOrThrow(FileColumns.DATE_ADDED)
+                val sizeCol = cursor.getColumnIndexOrThrow(FileColumns.SIZE)
+                val typeCol = cursor.getColumnIndexOrThrow(FileColumns.MEDIA_TYPE)
+                val durationCol = cursor.getColumnIndex(FileColumns.DURATION)
 
-            items.ensureCapacity(cursor.count)
-            while (cursor.moveToNext()) {
-                val id = cursor.getLong(idCol)
-                items += PhotoItem(
-                    id = id,
-                    uri = ContentUris.withAppendedId(collection, id),
-                    displayName = cursor.getString(nameCol) ?: "",
-                    bucketName = if (cursor.isNull(bucketCol)) null else cursor.getString(bucketCol),
-                    dateAddedSeconds = cursor.getLong(dateCol),
-                    sizeBytes = cursor.getLong(sizeCol),
-                )
+                items.ensureCapacity(cursor.count)
+                while (cursor.moveToNext()) {
+                    val id = cursor.getLong(idCol)
+                    val isVideo = cursor.getInt(typeCol) == FileColumns.MEDIA_TYPE_VIDEO
+                    val baseUri = if (isVideo) {
+                        MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                    } else {
+                        MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                    }
+                    items += MediaItem(
+                        id = id,
+                        uri = ContentUris.withAppendedId(baseUri, id),
+                        displayName = cursor.getString(nameCol) ?: "",
+                        bucketName = if (cursor.isNull(bucketCol)) null else cursor.getString(bucketCol),
+                        dateAddedSeconds = cursor.getLong(dateCol),
+                        sizeBytes = cursor.getLong(sizeCol),
+                        isVideo = isVideo,
+                        durationMs = if (durationCol >= 0 && !cursor.isNull(durationCol)) {
+                            cursor.getLong(durationCol)
+                        } else {
+                            0L
+                        },
+                    )
+                }
             }
-        }
         items
     }
 

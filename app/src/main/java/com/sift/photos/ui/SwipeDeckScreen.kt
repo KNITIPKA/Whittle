@@ -1,16 +1,10 @@
 package com.sift.photos.ui
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -18,7 +12,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,28 +23,36 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -61,18 +62,14 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
-import coil3.request.ImageRequest
-import coil3.request.crossfade
-import com.sift.photos.SiftUiState
 import com.sift.photos.SiftViewModel
-import com.sift.photos.data.PhotoItem
+import com.sift.photos.data.MediaItem
 import com.sift.photos.theme.DeleteRed
 import com.sift.photos.theme.KeepGreen
 import com.sift.photos.theme.StampTextStyle
@@ -80,13 +77,14 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
-private val CardShape = RoundedCornerShape(28.dp)
+private val CardShape = RoundedCornerShape(30.dp)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SwipeDeckScreen(viewModel: SiftViewModel) {
+fun SwipeDeckScreen(viewModel: SiftViewModel, onOpenBin: () -> Unit) {
     val ui by viewModel.state.collectAsStateWithLifecycle()
     val haptics = LocalHapticFeedback.current
 
@@ -98,13 +96,15 @@ fun SwipeDeckScreen(viewModel: SiftViewModel) {
         },
         onDelete = {
             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-            viewModel.deleteTop()
+            viewModel.markTop()
         },
     )
 
     Scaffold(
         topBar = {
             DeckTopBar(
+                binCount = ui.markedCount,
+                onOpenBin = onOpenBin,
                 reviewed = ui.reviewed,
                 total = ui.total,
                 remaining = ui.remaining,
@@ -114,11 +114,9 @@ fun SwipeDeckScreen(viewModel: SiftViewModel) {
         },
         bottomBar = {
             DeckControls(
-                markedCount = ui.markedCount,
                 enabled = !ui.isFinished && !ui.isLoading,
                 onReject = { controller.flingAway(-1) },
                 onAccept = { controller.flingAway(1) },
-                onDeleteMarked = { viewModel.requestDeleteMarked() },
             )
         },
         containerColor = MaterialTheme.colorScheme.background,
@@ -133,13 +131,15 @@ fun SwipeDeckScreen(viewModel: SiftViewModel) {
                 ui.isLoading -> LoadingDeck()
                 ui.isFinished -> EmptyState(
                     state = ui,
-                    onDeleteMarked = { viewModel.requestDeleteMarked() },
+                    onOpenBin = onOpenBin,
                     onRefresh = { viewModel.refresh() },
                 )
                 else -> CardDeck(
-                    photos = ui.photos,
+                    media = ui.media,
                     currentIndex = ui.currentIndex,
                     controller = controller,
+                    soundEnabled = ui.soundEnabled,
+                    onToggleSound = { viewModel.toggleSound() },
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 18.dp, vertical = 10.dp),
@@ -152,6 +152,8 @@ fun SwipeDeckScreen(viewModel: SiftViewModel) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DeckTopBar(
+    binCount: Int,
+    onOpenBin: () -> Unit,
     reviewed: Int,
     total: Int,
     remaining: Int,
@@ -164,6 +166,23 @@ private fun DeckTopBar(
     )
     Column(Modifier.background(MaterialTheme.colorScheme.background)) {
         CenterAlignedTopAppBar(
+            navigationIcon = {
+                BadgedBox(
+                    badge = {
+                        if (binCount > 0) {
+                            Badge(
+                                containerColor = DeleteRed,
+                                contentColor = Color.White,
+                            ) { Text("$binCount") }
+                        }
+                    },
+                    modifier = Modifier.padding(start = 8.dp),
+                ) {
+                    FilledTonalIconButton(onClick = onOpenBin) {
+                        Icon(Icons.Filled.Delete, contentDescription = "Open bin")
+                    }
+                }
+            },
             title = {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
@@ -172,15 +191,15 @@ private fun DeckTopBar(
                         color = MaterialTheme.colorScheme.onBackground,
                     )
                     Text(
-                        text = if (total == 0) "No photos" else "$remaining left",
+                        text = if (total == 0) "No media" else "$remaining left",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             },
             actions = {
-                TextButton(onClick = onUndo, enabled = canUndo) {
-                    Text("Undo")
+                IconButton(onClick = onUndo, enabled = canUndo) {
+                    Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo")
                 }
             },
             colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
@@ -197,15 +216,17 @@ private fun DeckTopBar(
             color = MaterialTheme.colorScheme.primary,
             trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
         )
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(6.dp))
     }
 }
 
 @Composable
 private fun CardDeck(
-    photos: List<PhotoItem>,
+    media: List<MediaItem>,
     currentIndex: Int,
     controller: CardController,
+    soundEnabled: Boolean,
+    onToggleSound: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
@@ -213,15 +234,21 @@ private fun CardDeck(
         modifier = modifier.onSizeChanged { controller.size = it },
         contentAlignment = Alignment.Center,
     ) {
-        val lastVisible = minOf(currentIndex + 2, photos.lastIndex)
+        val lastVisible = minOf(currentIndex + 2, media.lastIndex)
         for (i in lastVisible downTo currentIndex) {
-            val photo = photos[i]
+            val item = media[i]
             val depth = i - currentIndex
-            key(photo.id) {
+            key(item.id) {
                 if (depth == 0) {
-                    TopCard(photo = photo, controller = controller, dragScope = scope)
+                    TopCard(
+                        item = item,
+                        controller = controller,
+                        soundEnabled = soundEnabled,
+                        onToggleSound = onToggleSound,
+                        dragScope = scope,
+                    )
                 } else {
-                    BackgroundCard(photo = photo, depth = depth)
+                    BackgroundCard(item = item, depth = depth)
                 }
             }
         }
@@ -229,7 +256,7 @@ private fun CardDeck(
 }
 
 @Composable
-private fun BackgroundCard(photo: PhotoItem, depth: Int) {
+private fun BackgroundCard(item: MediaItem, depth: Int) {
     val scale by animateFloatAsState(
         targetValue = 1f - depth * 0.055f,
         animationSpec = spring(stiffness = Spring.StiffnessLow),
@@ -240,9 +267,11 @@ private fun BackgroundCard(photo: PhotoItem, depth: Int) {
         animationSpec = spring(stiffness = Spring.StiffnessLow),
         label = "bgOffset",
     )
-    PhotoCard(
-        photo = photo,
-        showCaption = false,
+    MediaCard(
+        item = item,
+        isTop = false,
+        soundEnabled = false,
+        onToggleSound = {},
         elevation = 2.dp,
         modifier = Modifier
             .fillMaxSize()
@@ -256,12 +285,14 @@ private fun BackgroundCard(photo: PhotoItem, depth: Int) {
 
 @Composable
 private fun TopCard(
-    photo: PhotoItem,
+    item: MediaItem,
     controller: CardController,
-    dragScope: kotlinx.coroutines.CoroutineScope,
+    soundEnabled: Boolean,
+    onToggleSound: () -> Unit,
+    dragScope: CoroutineScope,
 ) {
     val appear = remember { Animatable(0.94f) }
-    androidx.compose.runtime.LaunchedEffect(Unit) {
+    LaunchedEffect(Unit) {
         appear.animateTo(
             1f,
             spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
@@ -270,9 +301,11 @@ private fun TopCard(
 
     val progress = controller.progress
 
-    PhotoCard(
-        photo = photo,
-        showCaption = true,
+    MediaCard(
+        item = item,
+        isTop = true,
+        soundEnabled = soundEnabled,
+        onToggleSound = onToggleSound,
         elevation = 12.dp,
         modifier = Modifier
             .fillMaxSize()
@@ -296,7 +329,6 @@ private fun TopCard(
                 )
             },
     ) {
-        // Directional colour wash.
         val tint = if (progress >= 0f) KeepGreen else DeleteRed
         Box(
             Modifier
@@ -323,9 +355,11 @@ private fun TopCard(
 }
 
 @Composable
-private fun PhotoCard(
-    photo: PhotoItem,
-    showCaption: Boolean,
+private fun MediaCard(
+    item: MediaItem,
+    isTop: Boolean,
+    soundEnabled: Boolean,
+    onToggleSound: () -> Unit,
     elevation: Dp,
     modifier: Modifier = Modifier,
     overlay: @Composable BoxScope.() -> Unit = {},
@@ -337,41 +371,63 @@ private fun PhotoCard(
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
     ) {
         Box(Modifier.fillMaxSize()) {
+            // Blurred, cropped backdrop fills the card so aspect-ratio letterboxing
+            // never shows empty bars.
             AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current)
-                    .data(photo.uri)
-                    .crossfade(true)
-                    .build(),
-                contentDescription = photo.displayName,
+                model = item.uri,
+                contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .matchParentSize()
+                    .blur(30.dp),
             )
+            Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.20f)))
 
-            if (showCaption) {
+            // Foreground: the media itself, in its true aspect ratio.
+            if (item.isVideo && isTop) {
+                VideoPlayer(
+                    uri = item.uri,
+                    soundEnabled = soundEnabled,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                AsyncImage(
+                    model = item.uri,
+                    contentDescription = item.displayName,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            if (isTop) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .height(150.dp)
+                        .height(170.dp)
                         .background(
                             Brush.verticalGradient(
-                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.60f)),
+                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.64f)),
                             ),
                         ),
                 )
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .padding(20.dp),
+                        .padding(18.dp),
                 ) {
+                    if (item.isVideo) {
+                        DurationPill(item.durationMs)
+                        Spacer(Modifier.height(8.dp))
+                    }
                     Text(
-                        text = photo.displayName,
+                        text = item.displayName,
                         style = MaterialTheme.typography.titleMedium,
                         color = Color.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    val subtitle = photoSubtitle(photo)
+                    val subtitle = mediaSubtitle(item)
                     if (subtitle.isNotEmpty()) {
                         Text(
                             text = subtitle,
@@ -382,9 +438,60 @@ private fun PhotoCard(
                         )
                     }
                 }
+                if (item.isVideo) {
+                    SoundButton(
+                        soundEnabled = soundEnabled,
+                        onToggle = onToggleSound,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(16.dp),
+                    )
+                }
             }
 
             overlay()
+        }
+    }
+}
+
+@Composable
+private fun DurationPill(durationMs: Long) {
+    Row(
+        modifier = Modifier
+            .background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(50))
+            .padding(horizontal = 9.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            Icons.Filled.PlayArrow,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(15.dp),
+        )
+        Spacer(Modifier.size(4.dp))
+        Text(formatDuration(durationMs), color = Color.White, style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+@Composable
+private fun SoundButton(
+    soundEnabled: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onToggle,
+        shape = CircleShape,
+        color = Color.Black.copy(alpha = 0.5f),
+        modifier = modifier.size(46.dp),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = if (soundEnabled) Icons.Filled.VolumeUp else Icons.Filled.VolumeOff,
+                contentDescription = if (soundEnabled) "Mute" else "Unmute",
+                tint = Color.White,
+                modifier = Modifier.size(22.dp),
+            )
         }
     }
 }
@@ -420,70 +527,35 @@ private fun BoxScope.SwipeStamp(
 
 @Composable
 private fun DeckControls(
-    markedCount: Int,
     enabled: Boolean,
     onReject: () -> Unit,
     onAccept: () -> Unit,
-    onDeleteMarked: () -> Unit,
 ) {
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.background)
             .navigationBarsPadding()
-            .padding(horizontal = 24.dp, vertical = 14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .padding(start = 24.dp, end = 24.dp, top = 10.dp, bottom = 18.dp),
+        horizontalArrangement = Arrangement.spacedBy(40.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(36.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            CircleActionButton(
-                icon = Icons.Filled.Delete,
-                contentDescription = "Mark for deletion",
-                color = DeleteRed,
-                size = 64.dp,
-                enabled = enabled,
-                onClick = onReject,
-            )
-            CircleActionButton(
-                icon = Icons.Filled.Check,
-                contentDescription = "Keep",
-                color = KeepGreen,
-                size = 72.dp,
-                enabled = enabled,
-                onClick = onAccept,
-            )
-        }
-
-        AnimatedVisibility(
-            visible = markedCount > 0,
-            enter = expandVertically() + fadeIn(),
-            exit = shrinkVertically() + fadeOut(),
-        ) {
-            Column {
-                Spacer(Modifier.height(16.dp))
-                Button(
-                    onClick = onDeleteMarked,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(54.dp),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = DeleteRed,
-                        contentColor = Color.White,
-                    ),
-                    contentPadding = PaddingValues(horizontal = 20.dp),
-                ) {
-                    Icon(Icons.Filled.Delete, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.size(10.dp))
-                    Text(
-                        text = "Move $markedCount ${if (markedCount == 1) "photo" else "photos"} to Bin",
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                }
-            }
-        }
+        CircleActionButton(
+            icon = Icons.Filled.Delete,
+            contentDescription = "Mark for deletion",
+            accent = DeleteRed,
+            size = 66.dp,
+            enabled = enabled,
+            onClick = onReject,
+        )
+        CircleActionButton(
+            icon = Icons.Filled.Check,
+            contentDescription = "Keep",
+            accent = KeepGreen,
+            size = 74.dp,
+            enabled = enabled,
+            onClick = onAccept,
+        )
     }
 }
 
@@ -491,28 +563,22 @@ private fun DeckControls(
 private fun CircleActionButton(
     icon: ImageVector,
     contentDescription: String,
-    color: Color,
+    accent: Color,
     size: Dp,
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    Surface(
+    FilledTonalIconButton(
         onClick = onClick,
         enabled = enabled,
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.surface,
-        shadowElevation = 6.dp,
-        border = BorderStroke(1.5.dp, color.copy(alpha = if (enabled) 0.55f else 0.18f)),
+        colors = IconButtonDefaults.filledTonalIconButtonColors(
+            containerColor = accent.copy(alpha = 0.18f),
+            contentColor = accent,
+        ),
         modifier = Modifier.size(size),
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = if (enabled) color else color.copy(alpha = 0.35f),
-                modifier = Modifier.size(size * 0.42f),
-            )
-        }
+        Icon(icon, contentDescription = contentDescription, modifier = Modifier.size(size * 0.42f))
     }
 }
 
@@ -539,11 +605,18 @@ private fun LoadingDeck() {
 
 private val DateFormatter = SimpleDateFormat("d MMM yyyy", Locale.getDefault())
 
-private fun photoSubtitle(photo: PhotoItem): String {
+private fun mediaSubtitle(item: MediaItem): String {
     val parts = ArrayList<String>(2)
-    photo.bucketName?.takeIf { it.isNotBlank() }?.let { parts += it }
-    if (photo.dateAddedSeconds > 0) {
-        parts += DateFormatter.format(Date(photo.dateAddedSeconds * 1000))
+    item.bucketName?.takeIf { it.isNotBlank() }?.let { parts += it }
+    if (item.dateAddedSeconds > 0) {
+        parts += DateFormatter.format(Date(item.dateAddedSeconds * 1000))
     }
     return parts.joinToString("   ·   ")
+}
+
+private fun formatDuration(durationMs: Long): String {
+    val totalSeconds = durationMs / 1000
+    val minutes = totalSeconds / 60
+    val seconds = totalSeconds % 60
+    return "%d:%02d".format(minutes, seconds)
 }

@@ -22,16 +22,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -45,49 +41,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.sift.photos.R
 
-enum class OnboardingStep { ReadPermission, ManageMedia }
-
-private data class Feature(val icon: ImageVector, val tint: Color, val text: String)
+private data class Feature(val icon: ImageVector, val text: String)
 
 @Composable
-fun OnboardingScreen(
-    step: OnboardingStep,
-    onPrimaryAction: () -> Unit,
-    onSecondaryAction: (() -> Unit)? = null,
-) {
-    val title: String
-    val subtitle: String
-    val features: List<Feature>
-    val primaryLabel: String
-    val secondaryLabel: String?
-
-    when (step) {
-        OnboardingStep.ReadPermission -> {
-            title = "Welcome to Sift"
-            subtitle = "Tidy up your camera roll like a deck of cards. " +
-                "Swipe to keep the good ones and bin the rest."
-            features = listOf(
-                Feature(Icons.Filled.Check, MaterialTheme.colorScheme.primary, "Swipe right to keep a photo"),
-                Feature(Icons.Filled.Delete, MaterialTheme.colorScheme.primary, "Swipe left to mark it for the bin"),
-                Feature(Icons.Filled.Lock, MaterialTheme.colorScheme.primary, "Fully offline — your photos never leave the device"),
-            )
-            primaryLabel = "Get started"
-            secondaryLabel = null
-        }
-
-        OnboardingStep.ManageMedia -> {
-            title = "One quick switch"
-            subtitle = "Allow Sift to manage your media so marked photos slide " +
-                "straight into the bin — no confirmation pop-up for every batch."
-            features = listOf(
-                Feature(Icons.Filled.Delete, MaterialTheme.colorScheme.primary, "Delete in one tap, no interruptions"),
-                Feature(Icons.Filled.CheckCircle, MaterialTheme.colorScheme.primary, "Stays recoverable in Google Photos for 30 days"),
-                Feature(Icons.Filled.Settings, MaterialTheme.colorScheme.primary, "Turn on “Allow access to manage media” on the next screen"),
-            )
-            primaryLabel = "Open settings"
-            secondaryLabel = "Not now"
-        }
-    }
+fun OnboardingScreen(onPrimaryAction: () -> Unit) {
+    val features = listOf(
+        Feature(Icons.Filled.Check, "Swipe right to keep a photo or video"),
+        Feature(Icons.Filled.Delete, "Swipe left to drop it into the bin"),
+        Feature(Icons.Filled.Lock, "Fully offline — nothing ever leaves your device"),
+    )
 
     val appear by animateFloatAsState(
         targetValue = 1f,
@@ -106,14 +68,12 @@ fun OnboardingScreen(
     ) {
         Spacer(Modifier.height(24.dp))
 
-        AppHero(
-            modifier = Modifier.scale(0.9f + 0.1f * appear),
-        )
+        AppHero(modifier = Modifier.scale(0.9f + 0.1f * appear))
 
         Spacer(Modifier.height(40.dp))
 
         Text(
-            text = title,
+            text = "Welcome to Sift",
             style = MaterialTheme.typography.displaySmall,
             color = MaterialTheme.colorScheme.onBackground,
             textAlign = TextAlign.Center,
@@ -122,7 +82,8 @@ fun OnboardingScreen(
         Spacer(Modifier.height(12.dp))
 
         Text(
-            text = subtitle,
+            text = "Tidy up your camera roll like a deck of cards. Review every photo and " +
+                "video, then move the clutter to the bin in one go.",
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -144,22 +105,10 @@ fun OnboardingScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(58.dp),
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(20.dp),
             contentPadding = PaddingValues(vertical = 16.dp),
         ) {
-            Text(primaryLabel, style = MaterialTheme.typography.titleMedium)
-        }
-
-        if (secondaryLabel != null && onSecondaryAction != null) {
-            Spacer(Modifier.height(6.dp))
-            TextButton(
-                onClick = onSecondaryAction,
-                colors = ButtonDefaults.textButtonColors(
-                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                ),
-            ) {
-                Text(secondaryLabel, style = MaterialTheme.typography.titleMedium)
-            }
+            Text("Allow access", style = MaterialTheme.typography.titleMedium)
         }
 
         Spacer(Modifier.height(16.dp))
@@ -172,9 +121,7 @@ private fun AppHero(modifier: Modifier = Modifier) {
         modifier = modifier
             .size(132.dp)
             .background(
-                brush = Brush.linearGradient(
-                    listOf(Color(0xFF7C6CFF), Color(0xFF3F2FB8)),
-                ),
+                brush = Brush.linearGradient(listOf(Color(0xFF7C6CFF), Color(0xFF3F2FB8))),
                 shape = RoundedCornerShape(38.dp),
             ),
         contentAlignment = Alignment.Center,
@@ -193,11 +140,8 @@ private fun FeatureRow(feature: Feature) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
             modifier = Modifier
-                .size(44.dp)
-                .background(
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    shape = CircleShape,
-                ),
+                .size(46.dp)
+                .background(color = MaterialTheme.colorScheme.primaryContainer, shape = CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(

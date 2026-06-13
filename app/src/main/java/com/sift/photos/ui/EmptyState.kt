@@ -22,7 +22,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -35,7 +34,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -44,14 +42,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.sift.photos.SiftUiState
-import com.sift.photos.theme.DeleteRed
 
 private enum class DoneKind { Empty, Sorted, CaughtUp }
 
 @Composable
 fun EmptyState(
     state: SiftUiState,
-    onDeleteMarked: () -> Unit,
+    onOpenBin: () -> Unit,
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -120,21 +117,17 @@ fun EmptyState(
         when (kind) {
             DoneKind.Sorted -> {
                 Button(
-                    onClick = onDeleteMarked,
+                    onClick = onOpenBin,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(56.dp),
                     shape = RoundedCornerShape(18.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = DeleteRed,
-                        contentColor = Color.White,
-                    ),
                     contentPadding = PaddingValues(horizontal = 20.dp),
                 ) {
                     Icon(Icons.Filled.Delete, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.size(10.dp))
                     Text(
-                        text = "Move ${state.markedCount} ${if (state.markedCount == 1) "photo" else "photos"} to Bin",
+                        text = "Open bin · ${state.markedCount}",
                         style = MaterialTheme.typography.titleMedium,
                     )
                 }
