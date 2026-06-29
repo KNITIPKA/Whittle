@@ -34,9 +34,9 @@ val SiftTypography = Typography(
     ),
 )
 
-// A heavy, slightly condensed style for the swipe "stamps" (KEEP / DELETE).
+// A heavy, slightly condensed style for the swipe "stamps" (KEEP / DELETE / FAVORITE).
 val StampTextStyle: TextStyle = TextStyle(
     fontWeight = FontWeight.Black,
-    fontSize = 30.sp,
-    letterSpacing = 2.sp,
+    fontSize = 28.sp,
+    letterSpacing = 1.5.sp,
 )

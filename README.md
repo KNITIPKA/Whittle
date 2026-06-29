@@ -1,22 +1,24 @@
 # Sift
 
 A polished, Material 3 (Material You) photo‑sorting app for Android. Swipe through
-your camera roll like a deck of cards — **swipe right to keep, swipe left to bin** —
-then move the whole marked batch to the system trash in one tap, silently.
+your camera roll like a deck of cards — **swipe right to keep, swipe left to bin,
+swipe up to favourite** — then permanently delete the whole marked batch in one tap.
 
 ## Highlights
 
 - **Tinder‑style card stack** built with `Modifier.pointerInput` + spring physics:
-  the card follows your finger, tilts, flies away on release, and the cards beneath
-  rise into place.
-- **Clear visual feedback** — drag right for a green *KEEP* stamp and wash, left for
-  a red *DELETE* stamp and wash.
-- **Material You dynamic colour** sourced from the user's wallpaper, with full light
-  and dark theme support and a hand‑tuned fallback palette.
-- **Silent batch deletion** via the `MANAGE_MEDIA` special permission: once granted,
-  `MediaStore.createTrashRequest()` runs with no confirmation dialog. Trashed photos
-  remain recoverable in Google Photos for 30 days.
-- Considered empty states, onboarding, undo, and progress.
+  the card follows your finger, tilts, and flies away on release while the cards
+  beneath rise into place. A quick flick commits even on a short drag.
+- **Clear feedback** — green *KEEP* / red *DELETE* / gold *FAVORITE* stamps and washes,
+  plus tuned haptics (a light tap on grab, a firm thunk on delete).
+- **One floating action dock** that morphs in place: Bin + Sort on the gallery,
+  Delete + Keep in the deck, and a single Delete button in the bin.
+- **Batch deletion** — left‑swipes only *mark* items into an in‑app bin; the bin's
+  Delete button permanently removes the whole batch with a single system
+  confirmation. Individual items can be restored before then.
+- **Material You dynamic colour** from the wallpaper, full light/dark themes, an OLED
+  black style, an optional blurred deck backdrop, and a hand‑tuned fallback palette.
+- A draggable **date fast‑scroller**, considered empty states, onboarding, and undo.
 
 ## Privacy
 
@@ -36,7 +38,11 @@ Firebase, or Google Play Services. Photos never leave the device.
 | Permission | Why |
 |---|---|
 | `READ_MEDIA_IMAGES` | Read photos to display in the deck |
-| `MANAGE_MEDIA` | Move marked photos to the trash without a per‑batch dialog |
+| `READ_MEDIA_VIDEO` | Read videos to display in the deck |
+| `READ_MEDIA_VISUAL_USER_SELECTED` | Android 14+: work even when only a subset of media is granted |
+
+Deletion itself needs no special permission — `MediaStore.createDeleteRequest()`
+asks the user to confirm each batch.
 
 ## Building
 
@@ -46,3 +52,13 @@ Firebase, or Google Play Services. Photos never leave the device.
 
 Requires JDK 17+ (Android Studio's bundled JBR works) and the Android SDK with
 platform 36 and build‑tools 36.x installed.
+
+## Author
+
+Made by **KNITIPKA** — [Telegram](https://t.me/knitipka) ·
+[Signal](https://signal.me/#eu/jkhGRxSo46Puvn5-NKcv2PMGYr7jyw3S2GFia0nt6bxTcyvHYOlLj4_O3ZvWphYk) ·
+knitipka@proton.me
+
+## License
+
+Free and open‑source software, released under the **GNU General Public License v3.0**.

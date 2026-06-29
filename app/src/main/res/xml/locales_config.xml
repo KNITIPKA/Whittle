@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Declares the languages Whittle ships, so Android 13+ shows a per-app language picker
+     under Settings → Apps → Whittle → Language. android:defaultLocale tells the system the
+     unqualified (values/) resources are English, so it labels the choices cleanly. -->
+<locale-config
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:defaultLocale="en">
+    <locale android:name="en" />
+    <locale android:name="uk" />
+    <locale android:name="de" />
+    <locale android:name="fr" />
+    <locale android:name="es" />
+    <locale android:name="pt" />
+    <locale android:name="it" />
+    <locale android:name="pl" />
+</locale-config>

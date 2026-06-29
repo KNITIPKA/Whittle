@@ -6,8 +6,30 @@ import androidx.compose.ui.graphics.Color
 
 // Fixed, vivid accent colors used for swipe feedback. They read well on top of
 // arbitrary photos and stay consistent across light/dark and dynamic themes.
-val KeepGreen = Color(0xFF1FBF6B)
-val DeleteRed = Color(0xFFFB4E53)
+//
+// Keep / Delete / Favorite are a deliberately balanced trio: a clean emerald, a
+// confident (not pink) red, and a warm amber-gold, all at the same perceptual weight
+// so no single action shouts louder than the others — the hallmark of a tuned palette.
+val KeepGreen = Color(0xFF22C55E)
+val DeleteRed = Color(0xFFEF4444)
+val FavoriteGold = Color(0xFFF5A623)
+
+// Soft tonal containers for the deck action buttons (Material You style). Each pairs a
+// gentle container with a deep on-container that clears WCAG AA contrast, in both themes.
+val KeepContainerLight = Color(0xFFCFF5DE)
+val KeepOnContainerLight = Color(0xFF0A5132)
+val KeepContainerDark = Color(0xFF0E4429)
+val KeepOnContainerDark = Color(0xFFB9F4CD)
+val DeleteContainerLight = Color(0xFFFEE0DE)
+val DeleteOnContainerLight = Color(0xFF8E1414)
+val DeleteContainerDark = Color(0xFF5C1715)
+val DeleteOnContainerDark = Color(0xFFFFD9D5)
+
+// Favorite (swipe up).
+val FavoriteContainerLight = Color(0xFFFDECC4)
+val FavoriteOnContainerLight = Color(0xFF6E4200)
+val FavoriteContainerDark = Color(0xFF4A3100)
+val FavoriteOnContainerDark = Color(0xFFFCE0A0)
 
 // --- Static fallback palette (used only when dynamic color is unavailable) ---
 

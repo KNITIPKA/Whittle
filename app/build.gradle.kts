@@ -16,6 +16,59 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "1.0"
+
+        ndk {
+            // The only native code is androidx.graphics.path's tiny .so. Ship it for
+            // arm64 phones (the Pixel 9a target) and the x86_64 emulator only; drop the
+            // legacy 32-bit ABIs that no current device needs.
+            abiFilters += listOf("arm64-v8a", "x86_64")
+        }
+    }
+
+    // Two editions from one codebase:
+    //  - full: uses MANAGE_MEDIA (declared in src/full/AndroidManifest.xml). Swipes act directly
+    //          on the system trash/favourites; no in-app bin. Sideload only.
+    //  - safe: no MANAGE_MEDIA, the in-app-bin model with system confirmation dialogs. For Play.
+    // BuildConfig.IS_FULL switches behaviour; src/full overrides the manifest + app label.
+    flavorDimensions += "edition"
+    productFlavors {
+        create("full") {
+            dimension = "edition"
+            applicationIdSuffix = ".full"
+            manifestPlaceholders["appLabel"] = "Whittle Full"
+            buildConfigField("boolean", "IS_FULL", "true")
+        }
+        create("safe") {
+            dimension = "edition"
+            applicationIdSuffix = ".safe"
+            manifestPlaceholders["appLabel"] = "Whittle Safe"
+            buildConfigField("boolean", "IS_FULL", "false")
+        }
+    }
+
+    androidResources {
+        // The app ships these locales only. AndroidX/Compose libraries bundle ~80 other
+        // translation sets (content descriptions etc.) that just bloat resources.arsc —
+        // strip everything except the locales we actually ship. Keep this list in sync with
+        // res/xml/locales_config.xml and the AppLanguage enum when adding a language.
+        localeFilters += listOf("en", "uk", "de", "fr", "es", "pt", "it", "pl")
+    }
+
+    packaging {
+        resources {
+            // Strip metadata files that ship inside dependency JARs but are never needed
+            // at runtime: license texts, build-version stamps, Kotlin module headers and
+            // the coroutines debug-agent blob.
+            excludes += listOf(
+                "/META-INF/androidx/**",
+                "/META-INF/*.version",
+                "/META-INF/*.kotlin_module",
+                "/META-INF/com.android.tools/**",
+                "/META-INF/{AL2.0,LGPL2.1}",
+                "DebugProbesKt.bin",
+                "/kotlin-tooling-metadata.json",
+            )
+        }
     }
 
     buildTypes {
@@ -40,11 +93,13 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
 dependencies {
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.core.splashscreen)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)

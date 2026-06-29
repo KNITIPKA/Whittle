@@ -1,0 +1,163 @@
+<resources>
+    <!-- app_name intentionally inherits "Whittle" from the default resources (a brand name). -->
+
+    <!-- Common actions / labels -->
+    <string name="action_back">Zurück</string>
+    <string name="action_allow_access">Zugriff erlauben</string>
+    <string name="action_sort">Sortieren</string>
+    <string name="action_filter">Filter</string>
+    <string name="action_select_all">Alle auswählen</string>
+    <string name="action_clear">Leeren</string>
+    <string name="action_show_sizes">Größen anzeigen</string>
+    <string name="action_hide_sizes">Größen ausblenden</string>
+    <string name="menu_show_sizes">Größen anzeigen</string>
+    <string name="menu_only_unsorted">Nur Unsortierte</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_welcome">Willkommen bei Whittle</string>
+    <string name="onboarding_tagline">Geh deine Aufnahmen wie ein Kartendeck durch und lösche den Ballast in einem Rutsch.</string>
+    <string name="onboarding_how_it_works">So funktioniert\'s</string>
+    <string name="gesture_keep">Nach rechts wischen zum Behalten</string>
+    <string name="gesture_bin">Nach links wischen für den Papierkorb</string>
+    <string name="gesture_favorite">Nach oben wischen für Favoriten</string>
+    <string name="gesture_undo">Nach unten wischen zum Rückgängigmachen</string>
+    <string name="promise_open_source">Open Source</string>
+    <string name="promise_no_fees">Keine Werbung, keine Gebühren</string>
+    <string name="promise_offline">Komplett offline</string>
+
+    <!-- Home -->
+    <string name="home_media_filter">Medienfilter</string>
+    <string name="filter_photos_videos">Fotos &amp; Videos</string>
+    <string name="filter_photos_only">Nur Fotos</string>
+    <string name="filter_videos_only">Nur Videos</string>
+    <string name="home_empty_filter">Für diesen Filter gibt es nichts</string>
+    <string name="section_albums">Alben</string>
+    <string name="album_all_media">Alle Medien</string>
+    <string name="album_unknown">Unbekannt</string>
+
+    <!-- Album -->
+    <string name="album_selected">%d ausgewählt</string>
+    <string name="album_empty">Dieses Album ist leer</string>
+    <string name="sort_newest">Neueste zuerst</string>
+    <string name="sort_oldest">Älteste zuerst</string>
+    <string name="sort_largest">Größte zuerst</string>
+    <string name="date_today">Heute</string>
+    <string name="date_yesterday">Gestern</string>
+    <string name="cd_scroll_by_date">Nach Datum blättern</string>
+    <string name="cd_exit_selection">Auswahl beenden</string>
+    <string name="cd_settings">Einstellungen</string>
+
+    <!-- Deck -->
+    <string name="cd_undo_last">Letztes rückgängig machen</string>
+    <string name="cd_open_bin">Papierkorb öffnen</string>
+    <string name="deck_remaining">Noch %d</string>
+    <string name="deck_nothing_to_review">Nichts zu sichten</string>
+    <string name="stamp_keep">BEHALTEN</string>
+    <string name="stamp_delete">LÖSCHEN</string>
+    <string name="stamp_favorite">FAVORIT</string>
+    <string name="stamp_return">ZURÜCK</string>
+    <string name="cd_play">Abspielen</string>
+    <string name="cd_pause">Pause</string>
+    <string name="cd_mute">Stummschalten</string>
+    <string name="cd_unmute">Ton an</string>
+
+    <!-- Done / empty states -->
+    <string name="done_album_empty_title">Album leer</string>
+    <string name="done_sorted_title">Alles sortiert!</string>
+    <string name="done_caught_up_title">Fertig!</string>
+    <string name="done_album_empty_body">In diesem Album ist nichts mehr.</string>
+    <string name="done_sorted_body">Du hast alles gesichtet. Öffne den Papierkorb, um die markierten Elemente zu löschen.</string>
+    <string name="done_caught_up_body">Du hast alles in diesem Album gesichtet.</string>
+    <string name="stat_reviewed">Gesichtet</string>
+    <string name="stat_kept">Behalten</string>
+    <string name="stat_marked">Markiert</string>
+    <string name="stat_deleted">Gelöscht</string>
+    <string name="done_open_bin">Papierkorb öffnen · %d</string>
+    <string name="done_back_to_albums">Zurück zu den Alben</string>
+
+    <!-- Bin -->
+    <string name="bin_title">Papierkorb</string>
+    <string name="bin_to_free_up">werden frei</string>
+    <string name="bin_empty_title">Der Papierkorb ist leer</string>
+    <string name="bin_empty_body">Was du nach links wischst, sammelt sich hier — bereit, gemeinsam gelöscht zu werden.</string>
+    <string name="bin_detail_position">%1$d von %2$d</string>
+
+    <!-- Dock -->
+    <string name="dock_bin">Papierkorb</string>
+    <string name="dock_sort">Sortieren</string>
+    <string name="dock_delete">Löschen</string>
+    <string name="dock_keep">Behalten</string>
+    <string name="dock_delete_n">%d löschen</string>
+    <string name="dock_trash">Papierkorb</string>
+    <string name="dock_restore">Wiederherstellen</string>
+    <string name="dock_restore_all">Alle wiederherstellen</string>
+
+    <!-- Context menus / selection -->
+    <string name="menu_select">Auswählen</string>
+    <string name="menu_open_with">Öffnen mit…</string>
+    <string name="menu_pin">Anheften</string>
+    <string name="menu_unpin">Lösen</string>
+    <string name="dock_favorite">Favorit</string>
+    <string name="section_pinned">Angeheftet</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Einstellungen</string>
+    <string name="settings_group_general">Allgemein</string>
+    <string name="settings_theme">Design</string>
+    <string name="settings_language">Sprache</string>
+    <string name="settings_vibration">Vibration</string>
+    <string name="settings_vibration_sub">Haptisches Feedback beim Sortieren und Tippen</string>
+    <string name="settings_group_about">Über die App</string>
+    <string name="settings_about_body">Whittle ist ein privater Offline-Fotosortierer. Kostenlose Open-Source-Software — keine Internetberechtigung, keine Analyse, kein Tracking. Deine Fotos verlassen nie das Gerät.</string>
+    <string name="settings_open_source">Open Source</string>
+    <string name="settings_open_source_sub">Lizenziert unter der GNU GPL v3.0</string>
+    <string name="settings_version">Version</string>
+    <string name="settings_author">Autor · KNITIPKA</string>
+    <string name="settings_telegram">Telegram</string>
+    <string name="settings_signal">Signal</string>
+    <string name="settings_signal_sub">Schreib mir auf Signal</string>
+    <string name="settings_email">E-Mail</string>
+    <string name="toast_no_app">Keine App zum Öffnen verfügbar</string>
+
+    <!-- Language picker -->
+    <string name="language_system">Systemstandard</string>
+    <string name="language_english">English</string>
+    <string name="language_ukrainian">Українська</string>
+    <string name="language_german">Deutsch</string>
+    <string name="language_french">Français</string>
+    <string name="language_spanish">Español</string>
+    <string name="language_portuguese">Português</string>
+    <string name="language_italian">Italiano</string>
+    <string name="language_polish">Polski</string>
+    <string name="language_summary_system">System</string>
+
+    <!-- Theme settings -->
+    <string name="theme_mode">Modus</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Hell</string>
+    <string name="theme_dark">Dunkel</string>
+    <string name="theme_dynamic">Dynamische Farben</string>
+    <string name="theme_dynamic_sub">Farben aus deinem Hintergrund verwenden (Material You)</string>
+    <string name="theme_dark_style">Dunkler Stil</string>
+    <string name="theme_dim">Gedämpft</string>
+    <string name="theme_oled">Schwarz (OLED)</string>
+    <string name="theme_dark_style_note">Wird angewendet, wenn ein dunkles Design aktiv ist.</string>
+    <string name="theme_swipe_deck">Wisch-Deck</string>
+    <string name="theme_blur">Hintergrund weichzeichnen</string>
+    <string name="theme_blur_sub">Sanft verschwommener Hintergrund hinter jedem Foto beim Sortieren</string>
+    <string name="theme_summary_dynamic">%1$s  ·  Dynamische Farben</string>
+
+    <!-- Plurals -->
+    <plurals name="photos">
+        <item quantity="one">%d Foto</item>
+        <item quantity="other">%d Fotos</item>
+    </plurals>
+    <plurals name="videos">
+        <item quantity="one">%d Video</item>
+        <item quantity="other">%d Videos</item>
+    </plurals>
+    <plurals name="items">
+        <item quantity="one">%d Element</item>
+        <item quantity="other">%d Elemente</item>
+    </plurals>
+</resources>

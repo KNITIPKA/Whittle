@@ -1,7 +1,7 @@
 package com.sift.photos.ui
 
-import android.text.format.Formatter
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -22,12 +21,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,67 +40,82 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.sift.photos.R
 import com.sift.photos.SiftViewModel
+import com.sift.photos.data.MediaFilter
 import com.sift.photos.data.MediaItem
-import com.sift.photos.theme.DeleteRed
+import com.sift.photos.data.SortOrder
+import com.sift.photos.theme.SiftShapeScale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun BinScreen(viewModel: SiftViewModel, onBack: () -> Unit) {
+fun BinScreen(
+    viewModel: SiftViewModel,
+    onBack: () -> Unit,
+    onOpenItem: (MediaItem) -> Unit,
+) {
     val ui by viewModel.state.collectAsStateWithLifecycle()
-    val context = LocalContext.current
+    var binSort by remember { mutableStateOf(SortOrder.NewestFirst) }
+    var binFilter by remember { mutableStateOf(MediaFilter.All) }
+    var sortMenuOpen by remember { mutableStateOf(false) }
+    var filterMenuOpen by remember { mutableStateOf(false) }
+    val displayed = remember(ui.marked, binSort, binFilter) {
+        sortMedia(filterMedia(ui.marked, binFilter), binSort)
+    }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back))
                     }
                 },
-                title = { Text("Bin", style = MaterialTheme.typography.titleLarge) },
+                title = { Text(stringResource(R.string.bin_title), style = MaterialTheme.typography.titleLarge) },
+                actions = {
+                    if (ui.markedCount > 0) {
+                        Box {
+                            IconButton(onClick = { sortMenuOpen = true }) {
+                                Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = stringResource(R.string.action_sort))
+                            }
+                            DropdownMenu(expanded = sortMenuOpen, onDismissRequest = { sortMenuOpen = false }) {
+                                SortOrder.entries.forEach { order ->
+                                    DropdownMenuItem(
+                                        text = { Text(sortLabel(order)) },
+                                        onClick = { binSort = order; sortMenuOpen = false },
+                                        trailingIcon = { if (order == binSort) Icon(Icons.Filled.Check, contentDescription = null) },
+                                    )
+                                }
+                            }
+                        }
+                        Box {
+                            IconButton(onClick = { filterMenuOpen = true }) {
+                                Icon(Icons.Filled.Tune, contentDescription = stringResource(R.string.action_filter))
+                            }
+                            DropdownMenu(expanded = filterMenuOpen, onDismissRequest = { filterMenuOpen = false }) {
+                                FilterItem(stringResource(R.string.filter_photos_videos), MediaFilter.All, binFilter) { binFilter = it; filterMenuOpen = false }
+                                FilterItem(stringResource(R.string.filter_photos_only), MediaFilter.PhotosOnly, binFilter) { binFilter = it; filterMenuOpen = false }
+                                FilterItem(stringResource(R.string.filter_videos_only), MediaFilter.VideosOnly, binFilter) { binFilter = it; filterMenuOpen = false }
+                            }
+                        }
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
             )
-        },
-        bottomBar = {
-            if (ui.markedCount > 0) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.background)
-                        .navigationBarsPadding()
-                        .padding(start = 24.dp, end = 24.dp, top = 10.dp, bottom = 16.dp),
-                ) {
-                    Button(
-                        onClick = { viewModel.requestDeleteMarked() },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(56.dp),
-                        shape = RoundedCornerShape(20.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = DeleteRed,
-                            contentColor = Color.White,
-                        ),
-                    ) {
-                        Icon(Icons.Filled.DeleteSweep, contentDescription = null, modifier = Modifier.size(22.dp))
-                        Spacer(Modifier.size(10.dp))
-                        Text(
-                            text = "Move ${ui.markedCount} to Trash",
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                    }
-                }
-            }
         },
         containerColor = MaterialTheme.colorScheme.background,
     ) { innerPadding ->
@@ -111,17 +127,26 @@ fun BinScreen(viewModel: SiftViewModel, onBack: () -> Unit) {
                     count = ui.markedCount,
                     photos = ui.markedPhotos,
                     videos = ui.markedVideos,
-                    sizeLabel = Formatter.formatShortFileSize(context, ui.markedBytes),
+                    sizeLabel = formatSize(ui.markedBytes),
                 )
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(minSize = 108.dp),
-                    contentPadding = PaddingValues(16.dp),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 16.dp,
+                        bottom = 16.dp + DockContentHeight,
+                    ),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    items(ui.marked, key = { it.id }) { item ->
-                        BinThumb(item = item, onRestore = { viewModel.restoreFromBin(item) })
+                    items(displayed, key = { it.id }) { item ->
+                        BinThumb(
+                            item = item,
+                            onClick = { onOpenItem(item) },
+                            onRestore = { viewModel.restoreFromBin(item) },
+                        )
                     }
                 }
             }
@@ -144,13 +169,13 @@ private fun BinSummary(count: Int, photos: Int, videos: Int, sizeLabel: String) 
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    text = "$count ${if (count == 1) "item" else "items"}",
+                    text = pluralStringResource(R.plurals.items, count, count),
                     style = MaterialTheme.typography.headlineSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 val breakdown = buildList {
-                    if (photos > 0) add("$photos ${if (photos == 1) "photo" else "photos"}")
-                    if (videos > 0) add("$videos ${if (videos == 1) "video" else "videos"}")
+                    if (photos > 0) add(pluralStringResource(R.plurals.photos, photos, photos))
+                    if (videos > 0) add(pluralStringResource(R.plurals.videos, videos, videos))
                 }.joinToString("  ·  ")
                 if (breakdown.isNotEmpty()) {
                     Text(
@@ -167,7 +192,7 @@ private fun BinSummary(count: Int, photos: Int, videos: Int, sizeLabel: String) 
                     color = MaterialTheme.colorScheme.primary,
                 )
                 Text(
-                    text = "to free up",
+                    text = stringResource(R.string.bin_to_free_up),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -177,11 +202,12 @@ private fun BinSummary(count: Int, photos: Int, videos: Int, sizeLabel: String) 
 }
 
 @Composable
-private fun BinThumb(item: MediaItem, onRestore: () -> Unit) {
+private fun BinThumb(item: MediaItem, onClick: () -> Unit, onRestore: () -> Unit) {
     Box(
         modifier = Modifier
             .aspectRatio(1f)
             .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest),
     ) {
         AsyncImage(
@@ -191,15 +217,15 @@ private fun BinThumb(item: MediaItem, onRestore: () -> Unit) {
             modifier = Modifier.fillMaxSize(),
         )
 
-        if (item.isVideo) {
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(6.dp)
-                    .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(50))
-                    .padding(horizontal = 7.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(6.dp)
+                .background(Color.Black.copy(alpha = 0.58f), RoundedCornerShape(50))
+                .padding(horizontal = 7.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (item.isVideo) {
                 Icon(
                     Icons.Filled.PlayArrow,
                     contentDescription = null,
@@ -207,17 +233,17 @@ private fun BinThumb(item: MediaItem, onRestore: () -> Unit) {
                     modifier = Modifier.size(13.dp),
                 )
                 Spacer(Modifier.size(3.dp))
-                Text(
-                    text = formatDurationShort(item.durationMs),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White,
-                )
             }
+            Text(
+                text = formatSize(item.sizeBytes),
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White,
+            )
         }
 
         Surface(
             onClick = onRestore,
-            shape = CircleShape,
+            shape = SiftShapeScale.Chip,
             color = Color.Black.copy(alpha = 0.5f),
             modifier = Modifier
                 .align(Alignment.TopEnd)
@@ -227,7 +253,7 @@ private fun BinThumb(item: MediaItem, onRestore: () -> Unit) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     Icons.Filled.Close,
-                    contentDescription = "Restore",
+                    contentDescription = stringResource(R.string.dock_restore),
                     tint = Color.White,
                     modifier = Modifier.size(16.dp),
                 )
@@ -260,24 +286,17 @@ private fun EmptyBin(modifier: Modifier = Modifier) {
         }
         Spacer(Modifier.height(24.dp))
         Text(
-            text = "The bin is empty",
+            text = stringResource(R.string.bin_empty_title),
             style = MaterialTheme.typography.headlineSmall,
             color = MaterialTheme.colorScheme.onBackground,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "Items you swipe left will collect here, ready to delete together.",
+            text = stringResource(R.string.bin_empty_body),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
     }
-}
-
-private fun formatDurationShort(durationMs: Long): String {
-    val totalSeconds = durationMs / 1000
-    val minutes = totalSeconds / 60
-    val seconds = totalSeconds % 60
-    return "%d:%02d".format(minutes, seconds)
 }

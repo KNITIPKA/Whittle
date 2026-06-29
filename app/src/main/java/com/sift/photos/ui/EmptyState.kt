@@ -1,8 +1,6 @@
 package com.sift.photos.ui
 
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -20,11 +18,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -39,9 +35,12 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.sift.photos.R
 import com.sift.photos.SiftUiState
+import com.sift.photos.theme.Motion
 
 private enum class DoneKind { Empty, Sorted, CaughtUp }
 
@@ -49,7 +48,7 @@ private enum class DoneKind { Empty, Sorted, CaughtUp }
 fun EmptyState(
     state: SiftUiState,
     onOpenBin: () -> Unit,
-    onRefresh: () -> Unit,
+    onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val kind = when {
@@ -60,7 +59,7 @@ fun EmptyState(
 
     val appear by animateFloatAsState(
         targetValue = 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow),
+        animationSpec = Motion.expressive(),
         label = "doneAppear",
     )
 
@@ -76,11 +75,13 @@ fun EmptyState(
         Spacer(Modifier.height(28.dp))
 
         Text(
-            text = when (kind) {
-                DoneKind.Empty -> "No photos yet"
-                DoneKind.Sorted -> "All sorted!"
-                DoneKind.CaughtUp -> "All caught up"
-            },
+            text = stringResource(
+                when (kind) {
+                    DoneKind.Empty -> R.string.done_album_empty_title
+                    DoneKind.Sorted -> R.string.done_sorted_title
+                    DoneKind.CaughtUp -> R.string.done_caught_up_title
+                },
+            ),
             style = MaterialTheme.typography.headlineMedium,
             color = MaterialTheme.colorScheme.onBackground,
             textAlign = TextAlign.Center,
@@ -89,11 +90,13 @@ fun EmptyState(
         Spacer(Modifier.height(10.dp))
 
         Text(
-            text = when (kind) {
-                DoneKind.Empty -> "When you add photos to this device, they'll appear here ready to sort."
-                DoneKind.Sorted -> "You've reviewed every photo. Send the marked ones to the bin whenever you're ready."
-                DoneKind.CaughtUp -> "Nothing left to review. New photos will show up here automatically."
-            },
+            text = stringResource(
+                when (kind) {
+                    DoneKind.Empty -> R.string.done_album_empty_body
+                    DoneKind.Sorted -> R.string.done_sorted_body
+                    DoneKind.CaughtUp -> R.string.done_caught_up_body
+                },
+            ),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -101,13 +104,16 @@ fun EmptyState(
 
         if (kind != DoneKind.Empty) {
             Spacer(Modifier.height(24.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatChip(value = state.reviewed, label = "Reviewed")
-                StatChip(value = state.keptCount, label = "Kept")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                StatChip(value = state.reviewed, label = stringResource(R.string.stat_reviewed), modifier = Modifier.weight(1f))
+                StatChip(value = state.keptCount, label = stringResource(R.string.stat_kept), modifier = Modifier.weight(1f))
                 if (state.markedCount > 0) {
-                    StatChip(value = state.markedCount, label = "Marked")
+                    StatChip(value = state.markedCount, label = stringResource(R.string.stat_marked), modifier = Modifier.weight(1f))
                 } else if (state.trashedTotal > 0) {
-                    StatChip(value = state.trashedTotal, label = "Binned")
+                    StatChip(value = state.trashedTotal, label = stringResource(R.string.stat_deleted), modifier = Modifier.weight(1f))
                 }
             }
         }
@@ -127,27 +133,25 @@ fun EmptyState(
                     Icon(Icons.Filled.Delete, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.size(10.dp))
                     Text(
-                        text = "Open bin · ${state.markedCount}",
+                        text = stringResource(R.string.done_open_bin, state.markedCount),
                         style = MaterialTheme.typography.titleMedium,
                     )
                 }
                 Spacer(Modifier.height(4.dp))
-                TextButton(onClick = onRefresh) {
-                    Text("Review again", style = MaterialTheme.typography.titleMedium)
+                TextButton(onClick = onBack) {
+                    Text(stringResource(R.string.done_back_to_albums), style = MaterialTheme.typography.titleMedium)
                 }
             }
 
             DoneKind.CaughtUp, DoneKind.Empty -> {
-                OutlinedButton(
-                    onClick = onRefresh,
+                Button(
+                    onClick = onBack,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(56.dp),
                     shape = RoundedCornerShape(18.dp),
                 ) {
-                    Icon(Icons.Filled.Refresh, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.size(10.dp))
-                    Text("Refresh", style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.done_back_to_albums), style = MaterialTheme.typography.titleMedium)
                 }
             }
         }
@@ -221,14 +225,14 @@ private fun HeroBadge(kind: DoneKind, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun StatChip(value: Int, label: String) {
+private fun StatChip(value: Int, label: String, modifier: Modifier = Modifier) {
     Column(
-        modifier = Modifier
+        modifier = modifier
             .background(
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 shape = RoundedCornerShape(18.dp),
             )
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .padding(horizontal = 8.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
@@ -240,6 +244,8 @@ private fun StatChip(value: Int, label: String) {
             text = label,
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            textAlign = TextAlign.Center,
         )
     }
 }

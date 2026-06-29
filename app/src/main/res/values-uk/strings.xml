@@ -1,0 +1,169 @@
+<resources>
+    <!-- app_name intentionally inherits "Whittle" from the default resources (a brand name). -->
+
+    <!-- Common actions / labels -->
+    <string name="action_back">Назад</string>
+    <string name="action_allow_access">Надати доступ</string>
+    <string name="action_sort">Сортувати</string>
+    <string name="action_filter">Фільтр</string>
+    <string name="action_select_all">Вибрати всі</string>
+    <string name="action_clear">Очистити</string>
+    <string name="action_show_sizes">Показати розміри</string>
+    <string name="action_hide_sizes">Сховати розміри</string>
+    <string name="menu_show_sizes">Показувати розмір</string>
+    <string name="menu_only_unsorted">Тільки невідсортовані</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_welcome">Ласкаво просимо до Whittle</string>
+    <string name="onboarding_tagline">Переглядайте галерею, як колоду карт, а потім видаляйте зайве одним махом.</string>
+    <string name="onboarding_how_it_works">Як це працює</string>
+    <string name="gesture_keep">Свайп праворуч — залишити</string>
+    <string name="gesture_bin">Свайп ліворуч — у кошик</string>
+    <string name="gesture_favorite">Свайп угору — в обране</string>
+    <string name="gesture_undo">Свайп униз — повернути</string>
+    <string name="promise_open_source">Відкритий код</string>
+    <string name="promise_no_fees">Без реклами й оплат</string>
+    <string name="promise_offline">Повністю офлайн</string>
+
+    <!-- Home -->
+    <string name="home_media_filter">Фільтр медіа</string>
+    <string name="filter_photos_videos">Фото та відео</string>
+    <string name="filter_photos_only">Лише фото</string>
+    <string name="filter_videos_only">Лише відео</string>
+    <string name="home_empty_filter">Нічого немає для цього фільтра</string>
+    <string name="section_albums">Альбоми</string>
+    <string name="album_all_media">Усі медіа</string>
+    <string name="album_unknown">Невідомо</string>
+
+    <!-- Album -->
+    <string name="album_selected">Вибрано: %d</string>
+    <string name="album_empty">Цей альбом порожній</string>
+    <string name="sort_newest">Спочатку нові</string>
+    <string name="sort_oldest">Спочатку старі</string>
+    <string name="sort_largest">Спочатку великі</string>
+    <string name="date_today">Сьогодні</string>
+    <string name="date_yesterday">Вчора</string>
+    <string name="cd_scroll_by_date">Прокрутка за датою</string>
+    <string name="cd_exit_selection">Вийти з вибору</string>
+    <string name="cd_settings">Налаштування</string>
+
+    <!-- Deck -->
+    <string name="cd_undo_last">Повернути останнє</string>
+    <string name="cd_open_bin">Відкрити кошик</string>
+    <string name="deck_remaining">Залишилось: %d</string>
+    <string name="deck_nothing_to_review">Немає що переглядати</string>
+    <string name="stamp_keep">ЗАЛИШИТИ</string>
+    <string name="stamp_delete">ВИДАЛИТИ</string>
+    <string name="stamp_favorite">В ОБРАНЕ</string>
+    <string name="stamp_return">ПОВЕРНУТИ</string>
+    <string name="cd_play">Відтворити</string>
+    <string name="cd_pause">Пауза</string>
+    <string name="cd_mute">Вимкнути звук</string>
+    <string name="cd_unmute">Увімкнути звук</string>
+
+    <!-- Done / empty states -->
+    <string name="done_album_empty_title">Альбом порожній</string>
+    <string name="done_sorted_title">Усе відсортовано!</string>
+    <string name="done_caught_up_title">Готово!</string>
+    <string name="done_album_empty_body">У цьому альбомі більше нічого немає.</string>
+    <string name="done_sorted_body">Ви переглянули все. Відкрийте кошик, щоб видалити позначене.</string>
+    <string name="done_caught_up_body">Ви переглянули все в цьому альбомі.</string>
+    <string name="stat_reviewed">Переглянуто</string>
+    <string name="stat_kept">Залишено</string>
+    <string name="stat_marked">Позначено</string>
+    <string name="stat_deleted">Видалено</string>
+    <string name="done_open_bin">Відкрити кошик · %d</string>
+    <string name="done_back_to_albums">До альбомів</string>
+
+    <!-- Bin -->
+    <string name="bin_title">Кошик</string>
+    <string name="bin_to_free_up">звільниться</string>
+    <string name="bin_empty_title">Кошик порожній</string>
+    <string name="bin_empty_body">Усе, що ви свайпнете ліворуч, збереться тут — готове до видалення разом.</string>
+    <string name="bin_detail_position">%1$d з %2$d</string>
+
+    <!-- Dock -->
+    <string name="dock_bin">Кошик</string>
+    <string name="dock_sort">Сортувати</string>
+    <string name="dock_delete">Видалити</string>
+    <string name="dock_keep">Залишити</string>
+    <string name="dock_delete_n">Видалити %d</string>
+    <string name="dock_trash">У кошик</string>
+    <string name="dock_restore">Повернути</string>
+    <string name="dock_restore_all">Повернути всі</string>
+
+    <!-- Context menus / selection -->
+    <string name="menu_select">Виділити</string>
+    <string name="menu_open_with">Відкрити за допомогою…</string>
+    <string name="menu_pin">Закріпити</string>
+    <string name="menu_unpin">Відкріпити</string>
+    <string name="dock_favorite">В обране</string>
+    <string name="section_pinned">Закріплені</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Налаштування</string>
+    <string name="settings_group_general">Загальні</string>
+    <string name="settings_theme">Тема</string>
+    <string name="settings_language">Мова</string>
+    <string name="settings_vibration">Вібрація</string>
+    <string name="settings_vibration_sub">Тактильний відгук під час сортування й натискань</string>
+    <string name="settings_group_about">Про застосунок</string>
+    <string name="settings_about_body">Whittle — це приватний офлайн-сортувальник фото. Безкоштовний застосунок з відкритим кодом: без доступу до інтернету, без аналітики й відстеження. Ваші фото ніколи не залишають пристрій.</string>
+    <string name="settings_open_source">Відкритий код</string>
+    <string name="settings_open_source_sub">Ліцензія GNU GPL v3.0</string>
+    <string name="settings_version">Версія</string>
+    <string name="settings_author">Автор · KNITIPKA</string>
+    <string name="settings_telegram">Telegram</string>
+    <string name="settings_signal">Signal</string>
+    <string name="settings_signal_sub">Напишіть мені в Signal</string>
+    <string name="settings_email">Email</string>
+    <string name="toast_no_app">Немає застосунку, щоб це відкрити</string>
+
+    <!-- Language picker -->
+    <string name="language_system">Як у системі</string>
+    <string name="language_english">English</string>
+    <string name="language_ukrainian">Українська</string>
+    <string name="language_german">Deutsch</string>
+    <string name="language_french">Français</string>
+    <string name="language_spanish">Español</string>
+    <string name="language_portuguese">Português</string>
+    <string name="language_italian">Italiano</string>
+    <string name="language_polish">Polski</string>
+    <string name="language_summary_system">Системна</string>
+
+    <!-- Theme settings -->
+    <string name="theme_mode">Режим</string>
+    <string name="theme_system">Системна</string>
+    <string name="theme_light">Світла</string>
+    <string name="theme_dark">Темна</string>
+    <string name="theme_dynamic">Динамічні кольори</string>
+    <string name="theme_dynamic_sub">Кольори з ваших шпалер (Material You)</string>
+    <string name="theme_dark_style">Темний стиль</string>
+    <string name="theme_dim">Приглушений</string>
+    <string name="theme_oled">Чорний (OLED)</string>
+    <string name="theme_dark_style_note">Застосовується, коли активна темна тема.</string>
+    <string name="theme_swipe_deck">Колода свайпів</string>
+    <string name="theme_blur">Розмите тло</string>
+    <string name="theme_blur_sub">М\'яке розмите тло за кожним фото під час сортування</string>
+    <string name="theme_summary_dynamic">%1$s  ·  Динамічні кольори</string>
+
+    <!-- Plurals (фото / відео are invariant; елемент declines) -->
+    <plurals name="photos">
+        <item quantity="one">%d фото</item>
+        <item quantity="few">%d фото</item>
+        <item quantity="many">%d фото</item>
+        <item quantity="other">%d фото</item>
+    </plurals>
+    <plurals name="videos">
+        <item quantity="one">%d відео</item>
+        <item quantity="few">%d відео</item>
+        <item quantity="many">%d відео</item>
+        <item quantity="other">%d відео</item>
+    </plurals>
+    <plurals name="items">
+        <item quantity="one">%d елемент</item>
+        <item quantity="few">%d елементи</item>
+        <item quantity="many">%d елементів</item>
+        <item quantity="other">%d елемента</item>
+    </plurals>
+</resources>

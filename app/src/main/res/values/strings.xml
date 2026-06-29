@@ -1,3 +1,205 @@
 <resources>
-    <string name="app_name">Sift</string>
+    <string name="app_name">Whittle</string>
+
+    <!-- Common actions / labels -->
+    <string name="action_back">Back</string>
+    <string name="action_allow_access">Allow access</string>
+    <string name="action_sort">Sort</string>
+    <string name="action_filter">Filter</string>
+    <string name="action_select_all">Select all</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_cancel">Cancel</string>
+    <!-- In-app confirmation for delete / move-to-trash (shown when Media management is on) -->
+    <string name="confirm_delete_title">Delete permanently?</string>
+    <string name="confirm_delete_message">These photos and videos will be permanently deleted. This can\'t be undone.</string>
+    <string name="confirm_delete_action">Delete</string>
+    <string name="confirm_trash_title">Move to trash?</string>
+    <string name="confirm_trash_message">These photos and videos move to your system trash, where you can restore them for about 30 days.</string>
+    <string name="confirm_trash_action">Move to trash</string>
+    <string name="action_show_sizes">Show sizes</string>
+    <string name="action_hide_sizes">Hide sizes</string>
+    <string name="menu_show_sizes">Show sizes</string>
+    <string name="menu_only_unsorted">Only unsorted</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_welcome">Welcome to Whittle</string>
+    <string name="onboarding_tagline">Review your camera roll like a deck of cards, then delete the clutter in one batch.</string>
+    <string name="onboarding_how_it_works">How it works</string>
+    <string name="gesture_keep">Swipe right to keep</string>
+    <string name="gesture_bin">Swipe left to bin it</string>
+    <string name="gesture_favorite">Swipe up to favorite</string>
+    <string name="gesture_undo">Swipe down to undo</string>
+    <string name="promise_open_source">Open source</string>
+    <string name="promise_no_fees">No ads or fees</string>
+    <string name="promise_offline">Fully offline</string>
+    <string name="onboarding_continue">Continue</string>
+    <!-- Step 2: the safe media permission -->
+    <string name="onboarding_perm_title">Access your photos</string>
+    <string name="onboarding_perm_body">Whittle needs access to your photos and videos to show them — and to delete them or move them to the system trash, always with Android\'s own confirmation.</string>
+    <string name="onboarding_perm_granted">Access granted</string>
+    <!-- Step 3: the optional MANAGE_MEDIA grant for gallery favourites -->
+    <string name="onboarding_manage_title">Favourites in your gallery</string>
+    <string name="onboarding_manage_body">Swipe up to mark a photo as a favourite. To also add it to your phone gallery\'s favourites instantly — with no pop-up each time — Whittle needs the more powerful “Media management” permission, which lets it change media without asking every time. This is optional: you can use Whittle without favourites.</string>
+    <string name="onboarding_manage_granted">Favourites enabled</string>
+    <string name="onboarding_manage_grant">Grant permission</string>
+    <string name="onboarding_manage_skip">Use without favourites</string>
+    <!-- Whittle Full single-screen onboarding -->
+    <string name="full_onboarding_title">Welcome to Whittle Full</string>
+    <string name="full_onboarding_tagline">Swipe through your gallery — each swipe acts on it instantly.</string>
+    <string name="full_gesture_trash">Swipe left → system trash</string>
+    <string name="full_gesture_skip">Swipe right → skip (keep)</string>
+    <string name="full_onboarding_grant_body">Whittle Full needs the “Media management” permission so swipes act on your gallery instantly, with no confirmation pop-ups.</string>
+    <string name="full_get_started">Get started</string>
+    <!-- Whittle Full system-trash viewer -->
+    <string name="full_trash_title">Trash</string>
+    <string name="full_trash_restore">Restore</string>
+    <string name="full_trash_delete">Delete forever</string>
+    <string name="full_trash_restore_all">Restore all</string>
+    <string name="full_trash_restore_confirm_title">Restore everything?</string>
+    <string name="full_trash_restore_confirm_body">All items in the trash will be put back into your gallery.</string>
+    <string name="full_trash_restore_n">Restore %1$d</string>
+    <string name="full_trash_delete_n">Delete %1$d</string>
+    <string name="full_trash_empty">Empty trash</string>
+    <string name="full_trash_empty_title">Trash is empty</string>
+    <string name="full_trash_empty_body">Photos you swipe left go to the system trash. Restore them here, or delete them for good.</string>
+    <string name="full_dock_trash">Trash</string>
+
+    <!-- Home -->
+    <string name="home_media_filter">Media filter</string>
+    <string name="filter_photos_videos">Photos &amp; videos</string>
+    <string name="filter_photos_only">Photos only</string>
+    <string name="filter_videos_only">Videos only</string>
+    <string name="home_empty_filter">Nothing to show for this filter</string>
+    <string name="section_albums">Albums</string>
+    <string name="album_all_media">All media</string>
+    <string name="album_unknown">Unknown</string>
+
+    <!-- Album -->
+    <string name="album_selected">%d selected</string>
+    <string name="album_empty">This album is empty</string>
+    <string name="sort_newest">Newest first</string>
+    <string name="sort_oldest">Oldest first</string>
+    <string name="sort_largest">Largest first</string>
+    <string name="date_today">Today</string>
+    <string name="date_yesterday">Yesterday</string>
+    <string name="cd_scroll_by_date">Scroll by date</string>
+    <string name="cd_exit_selection">Exit selection</string>
+    <string name="cd_settings">Settings</string>
+
+    <!-- Deck -->
+    <string name="cd_undo_last">Undo last</string>
+    <string name="cd_open_bin">Open bin</string>
+    <string name="deck_remaining">%d left</string>
+    <string name="deck_nothing_to_review">Nothing to review</string>
+    <string name="stamp_keep">KEEP</string>
+    <string name="stamp_delete">DELETE</string>
+    <string name="stamp_favorite">FAVORITE</string>
+    <string name="stamp_return">RETURN</string>
+    <string name="cd_play">Play</string>
+    <string name="cd_pause">Pause</string>
+    <string name="cd_mute">Mute</string>
+    <string name="cd_unmute">Unmute</string>
+
+    <!-- Done / empty states -->
+    <string name="done_album_empty_title">Album empty</string>
+    <string name="done_sorted_title">All sorted!</string>
+    <string name="done_caught_up_title">All done!</string>
+    <string name="done_album_empty_body">There\'s nothing left in this album.</string>
+    <string name="done_sorted_body">You\'ve reviewed everything. Open the bin to delete the marked items.</string>
+    <string name="done_caught_up_body">You\'ve reviewed everything in this album.</string>
+    <string name="stat_reviewed">Reviewed</string>
+    <string name="stat_kept">Kept</string>
+    <string name="stat_marked">Marked</string>
+    <string name="stat_deleted">Deleted</string>
+    <string name="done_open_bin">Open bin · %d</string>
+    <string name="done_back_to_albums">Back to albums</string>
+
+    <!-- Bin -->
+    <string name="bin_title">Bin</string>
+    <string name="bin_to_free_up">to free up</string>
+    <string name="bin_empty_title">The bin is empty</string>
+    <string name="bin_empty_body">Items you swipe left will collect here, ready to delete together.</string>
+    <string name="bin_detail_position">%1$d of %2$d</string>
+
+    <!-- Dock -->
+    <string name="dock_bin">Bin</string>
+    <string name="dock_sort">Sort</string>
+    <string name="dock_delete">Delete</string>
+    <string name="dock_keep">Keep</string>
+    <string name="dock_delete_n">Delete %d</string>
+    <string name="dock_trash">Trash</string>
+    <string name="dock_restore">Restore</string>
+    <string name="dock_restore_all">Restore all</string>
+
+    <!-- Context menus / selection -->
+    <string name="menu_select">Select</string>
+    <string name="menu_open_with">Open with…</string>
+    <string name="menu_pin">Pin to top</string>
+    <string name="menu_unpin">Unpin</string>
+    <string name="dock_favorite">Favourite</string>
+    <string name="section_pinned">Pinned</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_group_general">General</string>
+    <string name="settings_theme">Theme</string>
+    <string name="settings_language">Language</string>
+    <string name="settings_vibration">Vibration</string>
+    <string name="settings_vibration_sub">Haptic feedback while sorting and tapping</string>
+    <string name="settings_favorites">Gallery favourites</string>
+    <string name="settings_favorites_on">On · swipe up also stars photos in your gallery</string>
+    <string name="settings_favorites_off">Off · tap to enable (needs Media management)</string>
+    <string name="settings_group_about">About</string>
+    <string name="settings_about_body">Whittle is a private, offline photo sorter. It\'s free and open-source software — no internet permission, no analytics, no tracking. Your photos never leave the device.</string>
+    <string name="settings_open_source">Open source</string>
+    <string name="settings_open_source_sub">Licensed under the GNU GPL v3.0</string>
+    <string name="settings_version">Version</string>
+    <string name="settings_author">Author · KNITIPKA</string>
+    <string name="settings_telegram">Telegram</string>
+    <string name="settings_signal">Signal</string>
+    <string name="settings_signal_sub">Message me on Signal</string>
+    <string name="settings_email">Email</string>
+    <string name="toast_no_app">No app available to open this</string>
+
+    <!-- Language picker -->
+    <string name="language_system">System default</string>
+    <string name="language_english">English</string>
+    <string name="language_ukrainian">Українська</string>
+    <string name="language_german">Deutsch</string>
+    <string name="language_french">Français</string>
+    <string name="language_spanish">Español</string>
+    <string name="language_portuguese">Português</string>
+    <string name="language_italian">Italiano</string>
+    <string name="language_polish">Polski</string>
+    <string name="language_summary_system">System</string>
+
+    <!-- Theme settings -->
+    <string name="theme_mode">Mode</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="theme_dynamic">Dynamic colour</string>
+    <string name="theme_dynamic_sub">Use colours from your wallpaper (Material You)</string>
+    <string name="theme_dark_style">Dark style</string>
+    <string name="theme_dim">Dim</string>
+    <string name="theme_oled">Black (OLED)</string>
+    <string name="theme_dark_style_note">Applies when a dark theme is active.</string>
+    <string name="theme_swipe_deck">Swipe deck</string>
+    <string name="theme_blur">Blur background</string>
+    <string name="theme_blur_sub">Soft blurred backdrop behind each photo while sorting</string>
+    <string name="theme_summary_dynamic">%1$s  ·  Dynamic colour</string>
+
+    <!-- Plurals -->
+    <plurals name="photos">
+        <item quantity="one">%d photo</item>
+        <item quantity="other">%d photos</item>
+    </plurals>
+    <plurals name="videos">
+        <item quantity="one">%d video</item>
+        <item quantity="other">%d videos</item>
+    </plurals>
+    <plurals name="items">
+        <item quantity="one">%d item</item>
+        <item quantity="other">%d items</item>
+    </plurals>
 </resources>

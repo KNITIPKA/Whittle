@@ -1,0 +1,163 @@
+<resources>
+    <!-- app_name intentionally inherits "Whittle" from the default resources (a brand name). -->
+
+    <!-- Common actions / labels -->
+    <string name="action_back">Indietro</string>
+    <string name="action_allow_access">Consenti accesso</string>
+    <string name="action_sort">Ordina</string>
+    <string name="action_filter">Filtra</string>
+    <string name="action_select_all">Seleziona tutto</string>
+    <string name="action_clear">Cancella</string>
+    <string name="action_show_sizes">Mostra dimensioni</string>
+    <string name="action_hide_sizes">Nascondi dimensioni</string>
+    <string name="menu_show_sizes">Mostra dimensioni</string>
+    <string name="menu_only_unsorted">Solo non ordinati</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_welcome">Ti diamo il benvenuto in Whittle</string>
+    <string name="onboarding_tagline">Sfoglia la tua galleria come un mazzo di carte, poi elimina il superfluo in un solo blocco.</string>
+    <string name="onboarding_how_it_works">Come funziona</string>
+    <string name="gesture_keep">Scorri a destra per tenere</string>
+    <string name="gesture_bin">Scorri a sinistra per cestinare</string>
+    <string name="gesture_favorite">Scorri verso l\'alto per aggiungere ai preferiti</string>
+    <string name="gesture_undo">Scorri verso il basso per annullare</string>
+    <string name="promise_open_source">Open source</string>
+    <string name="promise_no_fees">Senza pubblicità né costi</string>
+    <string name="promise_offline">Completamente offline</string>
+
+    <!-- Home -->
+    <string name="home_media_filter">Filtro media</string>
+    <string name="filter_photos_videos">Foto e video</string>
+    <string name="filter_photos_only">Solo foto</string>
+    <string name="filter_videos_only">Solo video</string>
+    <string name="home_empty_filter">Niente da mostrare per questo filtro</string>
+    <string name="section_albums">Album</string>
+    <string name="album_all_media">Tutti i media</string>
+    <string name="album_unknown">Sconosciuto</string>
+
+    <!-- Album -->
+    <string name="album_selected">%d selezionati</string>
+    <string name="album_empty">Questo album è vuoto</string>
+    <string name="sort_newest">Prima i più recenti</string>
+    <string name="sort_oldest">Prima i più vecchi</string>
+    <string name="sort_largest">Prima i più grandi</string>
+    <string name="date_today">Oggi</string>
+    <string name="date_yesterday">Ieri</string>
+    <string name="cd_scroll_by_date">Scorri per data</string>
+    <string name="cd_exit_selection">Esci dalla selezione</string>
+    <string name="cd_settings">Impostazioni</string>
+
+    <!-- Deck -->
+    <string name="cd_undo_last">Annulla l\'ultima azione</string>
+    <string name="cd_open_bin">Apri il cestino</string>
+    <string name="deck_remaining">%d rimanenti</string>
+    <string name="deck_nothing_to_review">Niente da esaminare</string>
+    <string name="stamp_keep">TIENI</string>
+    <string name="stamp_delete">ELIMINA</string>
+    <string name="stamp_favorite">PREFERITO</string>
+    <string name="stamp_return">INDIETRO</string>
+    <string name="cd_play">Riproduci</string>
+    <string name="cd_pause">Pausa</string>
+    <string name="cd_mute">Disattiva audio</string>
+    <string name="cd_unmute">Attiva audio</string>
+
+    <!-- Done / empty states -->
+    <string name="done_album_empty_title">Album vuoto</string>
+    <string name="done_sorted_title">Tutto ordinato!</string>
+    <string name="done_caught_up_title">Fatto!</string>
+    <string name="done_album_empty_body">Non è rimasto nulla in questo album.</string>
+    <string name="done_sorted_body">Hai esaminato tutto. Apri il cestino per eliminare gli elementi contrassegnati.</string>
+    <string name="done_caught_up_body">Hai esaminato tutto in questo album.</string>
+    <string name="stat_reviewed">Esaminati</string>
+    <string name="stat_kept">Tenuti</string>
+    <string name="stat_marked">Contrassegnati</string>
+    <string name="stat_deleted">Eliminati</string>
+    <string name="done_open_bin">Apri il cestino · %d</string>
+    <string name="done_back_to_albums">Torna agli album</string>
+
+    <!-- Bin -->
+    <string name="bin_title">Cestino</string>
+    <string name="bin_to_free_up">da liberare</string>
+    <string name="bin_empty_title">Il cestino è vuoto</string>
+    <string name="bin_empty_body">Gli elementi che scorri a sinistra si raccolgono qui, pronti per essere eliminati insieme.</string>
+    <string name="bin_detail_position">%1$d di %2$d</string>
+
+    <!-- Dock -->
+    <string name="dock_bin">Cestino</string>
+    <string name="dock_sort">Ordina</string>
+    <string name="dock_delete">Elimina</string>
+    <string name="dock_keep">Tieni</string>
+    <string name="dock_delete_n">Elimina %d</string>
+    <string name="dock_trash">Cestino</string>
+    <string name="dock_restore">Ripristina</string>
+    <string name="dock_restore_all">Ripristina tutto</string>
+
+    <!-- Context menus / selection -->
+    <string name="menu_select">Seleziona</string>
+    <string name="menu_open_with">Apri con…</string>
+    <string name="menu_pin">Fissa in alto</string>
+    <string name="menu_unpin">Rimuovi</string>
+    <string name="dock_favorite">Preferito</string>
+    <string name="section_pinned">Fissati</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Impostazioni</string>
+    <string name="settings_group_general">Generali</string>
+    <string name="settings_theme">Tema</string>
+    <string name="settings_language">Lingua</string>
+    <string name="settings_vibration">Vibrazione</string>
+    <string name="settings_vibration_sub">Feedback aptico durante l\'ordinamento e i tocchi</string>
+    <string name="settings_group_about">Informazioni</string>
+    <string name="settings_about_body">Whittle è un organizzatore di foto privato e offline. È un software libero e open source: nessun permesso Internet, nessuna analisi, nessun tracciamento. Le tue foto non lasciano mai il dispositivo.</string>
+    <string name="settings_open_source">Open source</string>
+    <string name="settings_open_source_sub">Concesso in licenza GNU GPL v3.0</string>
+    <string name="settings_version">Versione</string>
+    <string name="settings_author">Autore · KNITIPKA</string>
+    <string name="settings_telegram">Telegram</string>
+    <string name="settings_signal">Signal</string>
+    <string name="settings_signal_sub">Scrivimi su Signal</string>
+    <string name="settings_email">Email</string>
+    <string name="toast_no_app">Nessuna app disponibile per aprirlo</string>
+
+    <!-- Language picker -->
+    <string name="language_system">Predefinita del sistema</string>
+    <string name="language_english">English</string>
+    <string name="language_ukrainian">Українська</string>
+    <string name="language_german">Deutsch</string>
+    <string name="language_french">Français</string>
+    <string name="language_spanish">Español</string>
+    <string name="language_portuguese">Português</string>
+    <string name="language_italian">Italiano</string>
+    <string name="language_polish">Polski</string>
+    <string name="language_summary_system">Sistema</string>
+
+    <!-- Theme settings -->
+    <string name="theme_mode">Modalità</string>
+    <string name="theme_system">Sistema</string>
+    <string name="theme_light">Chiaro</string>
+    <string name="theme_dark">Scuro</string>
+    <string name="theme_dynamic">Colori dinamici</string>
+    <string name="theme_dynamic_sub">Usa i colori del tuo sfondo (Material You)</string>
+    <string name="theme_dark_style">Stile scuro</string>
+    <string name="theme_dim">Attenuato</string>
+    <string name="theme_oled">Nero (OLED)</string>
+    <string name="theme_dark_style_note">Si applica quando è attivo un tema scuro.</string>
+    <string name="theme_swipe_deck">Mazzo di carte</string>
+    <string name="theme_blur">Sfoca lo sfondo</string>
+    <string name="theme_blur_sub">Sfondo leggermente sfocato dietro ogni foto durante l\'ordinamento</string>
+    <string name="theme_summary_dynamic">%1$s  ·  Colori dinamici</string>
+
+    <!-- Plurals (foto and video are invariable in Italian) -->
+    <plurals name="photos">
+        <item quantity="one">%d foto</item>
+        <item quantity="other">%d foto</item>
+    </plurals>
+    <plurals name="videos">
+        <item quantity="one">%d video</item>
+        <item quantity="other">%d video</item>
+    </plurals>
+    <plurals name="items">
+        <item quantity="one">%d elemento</item>
+        <item quantity="other">%d elementi</item>
+    </plurals>
+</resources>

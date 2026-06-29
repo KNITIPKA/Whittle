@@ -7,6 +7,7 @@ data class MediaItem(
     val id: Long,
     val uri: Uri,
     val displayName: String,
+    val bucketId: Long,
     val bucketName: String?,
     val dateAddedSeconds: Long,
     val sizeBytes: Long,
