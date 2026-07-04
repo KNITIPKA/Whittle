@@ -1,19 +1,51 @@
 package com.sift.photos
 
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.sift.photos.theme.SiftTheme
 import com.sift.photos.ui.LocalHapticsEnabled
 import com.sift.photos.ui.SiftApp
+import com.sift.photos.ui.WhittleSplash
+import com.sift.photos.ui.hasMediaAccess
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** Minimum time the splash stack is held, so the cards are visible even on a fast phone. */
+private const val MIN_SPLASH_HOLD = 250L
+/** Never hold the splash longer than this, even if the library is huge / never finishes loading. */
+private const val MAX_SPLASH_WAIT = 4000L
+/** Loads faster than this count as a "fast open": the card exit plays compressed. */
+private const val FAST_OPEN_MS = 700L
+/** How much the splash exit is compressed on a fast open (fraction of the full durations). */
+private const val FAST_SPLASH_SPEED = 0.55f
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()   // system splash until the first Compose frame (no white flash)
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         requestHighRefreshRate()
@@ -26,7 +58,56 @@ class MainActivity : ComponentActivity() {
                 darkStyle = settings.darkStyle,
             ) {
                 CompositionLocalProvider(LocalHapticsEnabled provides settings.hapticsEnabled) {
-                    SiftApp(viewModel)
+                    val context = LocalContext.current
+                    var showSplash by rememberSaveable { mutableStateOf(true) }
+                    var ready by remember { mutableStateOf(false) }
+                    var splashSpeed by remember { mutableFloatStateOf(1f) }
+
+                    LaunchedEffect(Unit) {
+                        val start = SystemClock.uptimeMillis()
+                        // Hold the cards while the first library load runs — so a slow phone (or
+                        // huge gallery) waits longer and a fast one leaves almost at once. With no
+                        // media access yet (onboarding) there's nothing heavy to wait on.
+                        if (context.hasMediaAccess()) {
+                            viewModel.loadLibraryIfNeeded()
+                            withTimeoutOrNull(MAX_SPLASH_WAIT) { viewModel.state.first { !it.isLoading } }
+                        }
+                        val elapsed = SystemClock.uptimeMillis() - start
+                        // Fast open (small library / warm caches): play the same card exit
+                        // compressed, so the splash never makes a fast phone feel slower.
+                        splashSpeed = if (elapsed < FAST_OPEN_MS) FAST_SPLASH_SPEED else 1f
+                        if (elapsed < MIN_SPLASH_HOLD) delay(MIN_SPLASH_HOLD - elapsed)
+                        ready = true
+                    }
+
+                    // Bouncy entrance for the first screen once the splash finishes: it springs
+                    // up from slightly small + transparent to full size.
+                    val appScale by animateFloatAsState(
+                        targetValue = if (showSplash) 0.90f else 1f,
+                        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow),
+                        label = "appEnterScale",
+                    )
+                    val appAlpha by animateFloatAsState(
+                        targetValue = if (showSplash) 0f else 1f,
+                        animationSpec = tween(220),
+                        label = "appEnterAlpha",
+                    )
+                    Box(Modifier.fillMaxSize()) {
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    scaleX = appScale
+                                    scaleY = appScale
+                                    alpha = appAlpha
+                                },
+                        ) {
+                            SiftApp(viewModel)
+                        }
+                        if (showSplash) {
+                            WhittleSplash(isReady = ready, onFinished = { showSplash = false }, speed = splashSpeed)
+                        }
+                    }
                 }
             }
         }

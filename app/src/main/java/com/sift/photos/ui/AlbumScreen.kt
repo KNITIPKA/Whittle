@@ -5,10 +5,15 @@ import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -45,11 +50,16 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.FilterAlt
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.UnfoldMore
+import androidx.compose.material.icons.filled.Update
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.DropdownMenu
@@ -72,7 +82,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -102,12 +111,12 @@ import com.sift.photos.data.SortOrder
 import com.sift.photos.theme.DeleteRed
 import com.sift.photos.theme.FavoriteGold
 import com.sift.photos.theme.KeepGreen
+import com.sift.photos.theme.Motion
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -148,7 +157,7 @@ fun AlbumScreen(
         }
     }
 
-    val items = remember(album.id, ui.allMedia) { viewModel.mediaForAlbum(album) }
+    val items = remember(album.id, ui.allMedia, settings.mediaFilter) { viewModel.mediaForAlbum(album) }
 
     val favoritesEnabled by viewModel.favoritesEnabled.collectAsStateWithLifecycle()
     val markedIds = remember(ui.marked) { ui.marked.mapTo(HashSet()) { it.id } }
@@ -249,19 +258,14 @@ fun AlbumScreen(
                             shape = RoundedCornerShape(20.dp),
                         ) {
                             SortOrder.entries.forEach { order ->
-                                DropdownMenuItem(
-                                    text = { Text(sortLabel(order)) },
-                                    onClick = {
-                                        viewModel.setSortOrder(order)
-                                        sortMenuOpen = false
-                                    },
-                                    trailingIcon = {
-                                        if (order == sortOrder) {
-                                            Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        }
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
-                                )
+                                AppMenuItem(
+                                    text = sortLabel(order),
+                                    icon = sortIcon(order),
+                                    selected = order == sortOrder,
+                                ) {
+                                    viewModel.setSortOrder(order)
+                                    sortMenuOpen = false
+                                }
                             }
 
                             HorizontalDivider(
@@ -270,34 +274,24 @@ fun AlbumScreen(
                             )
 
                             // Перемикач відображення ваги (розміру) файлу
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.menu_show_sizes)) },
-                                onClick = {
-                                    viewModel.setShowSizes(!showSizes)
-                                    sortMenuOpen = false
-                                },
-                                trailingIcon = {
-                                    if (showSizes) {
-                                        Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    }
-                                },
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
-                            )
+                            AppMenuItem(
+                                text = stringResource(R.string.menu_show_sizes),
+                                icon = Icons.Filled.Straighten,
+                                selected = showSizes,
+                            ) {
+                                viewModel.setShowSizes(!showSizes)
+                                sortMenuOpen = false
+                            }
 
                             // Перемикач приховування відсортованих (тільки нові)
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.menu_only_unsorted)) },
-                                onClick = {
-                                    onlyUnsorted = !onlyUnsorted
-                                    sortMenuOpen = false
-                                },
-                                trailingIcon = {
-                                    if (onlyUnsorted) {
-                                        Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    }
-                                },
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
-                            )
+                            AppMenuItem(
+                                text = stringResource(R.string.menu_only_unsorted),
+                                icon = Icons.Filled.FilterAlt,
+                                selected = onlyUnsorted,
+                            ) {
+                                onlyUnsorted = !onlyUnsorted
+                                sortMenuOpen = false
+                            }
                         }
                     }
 
@@ -349,7 +343,9 @@ fun AlbumScreen(
                     ),
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    val thumb: @Composable (MediaItem) -> Unit = { item ->
+                    // animateItem(): when the list reflows (sort change, "only unsorted",
+                    // restores/deletes), tiles glide to their new spot instead of teleporting.
+                    val thumb: @Composable (MediaItem, Modifier) -> Unit = { item, itemModifier ->
                         MediaThumb(
                             item = item,
                             marked = markedIds.contains(item.id),
@@ -365,10 +361,11 @@ fun AlbumScreen(
                             onOpenWith = { openWith(context, item) },
                             onTrash = { viewModel.trashItem(item) },
                             onDelete = { viewModel.deleteItem(item) },
+                            modifier = itemModifier,
                         )
                     }
                     if (grouped.isEmpty()) {
-                        items(sorted, key = { it.id }) { item -> thumb(item) }
+                        items(sorted, key = { it.id }) { item -> thumb(item, Modifier.animateItem()) }
                     } else {
                         grouped.forEach { (label, groupItems) ->
                             val allSelected = groupItems.all { selectedIds.contains(it.id) }
@@ -380,9 +377,10 @@ fun AlbumScreen(
                                         if (!isSelectionActive) viewModel.toggleManualSelection()
                                         viewModel.toggleSelectAll(groupItems)
                                     },
+                                    modifier = Modifier.animateItem(),
                                 )
                             }
-                            items(groupItems, key = { it.id }) { item -> thumb(item) }
+                            items(groupItems, key = { it.id }) { item -> thumb(item, Modifier.animateItem()) }
                         }
                     }
                 }
@@ -406,7 +404,6 @@ private fun BoxScope.DateFastScroller(
     topInset: Dp,
     bottomInset: Dp,
 ) {
-    val scope = rememberCoroutineScope()
     val haptics = rememberAppHaptics()
     val density = LocalDensity.current
     val total = labels.size
@@ -419,6 +416,9 @@ private fun BoxScope.DateFastScroller(
     var dragging by remember { mutableStateOf(false) }
     var rootHeightPx by remember { mutableFloatStateOf(0f) }
     var thumbTopPx by remember { mutableFloatStateOf(0f) }
+    // The item index the scrubber last jumped to, so a drag only issues a scroll when it
+    // actually crosses into a new item instead of on every pixel of finger movement.
+    var lastRequestedIndex by remember { mutableStateOf(-1) }
 
     val trackPx = (rootHeightPx - topPx - bottomPx).coerceAtLeast(1f)
     val maxTravel = (trackPx - handleHeightPx).coerceAtLeast(1f)
@@ -450,15 +450,20 @@ private fun BoxScope.DateFastScroller(
     ) {
         val thumbOffsetY = with(density) { (topPx + fraction * maxTravel).toDp() }
 
-        if (dragging) {
+        // The date bubble springs in when the scrub starts and fades out on release.
+        AnimatedVisibility(
+            visible = dragging,
+            enter = fadeIn(tween(Motion.Faster)) + scaleIn(Motion.expressive(), initialScale = 0.85f),
+            exit = fadeOut(tween(Motion.Faster)),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .offset(x = (-64).dp, y = (thumbOffsetY + handleHeight / 2 - 22.dp).coerceAtLeast(0.dp)),
+        ) {
             Surface(
                 shape = RoundedCornerShape(50),
                 color = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
                 shadowElevation = 6.dp,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .offset(x = (-64).dp, y = (thumbOffsetY + handleHeight / 2 - 22.dp).coerceAtLeast(0.dp)),
             ) {
                 Text(
                     text = label,
@@ -480,6 +485,7 @@ private fun BoxScope.DateFastScroller(
                     detectVerticalDragGestures(
                         onDragStart = {
                             dragging = true
+                            lastRequestedIndex = -1
                             val mt = (rootHeightPx - topPx - bottomPx - handleHeightPx).coerceAtLeast(1f)
                             val count = state.layoutInfo.totalItemsCount
                             val f = if (count <= 1) 0f else state.firstVisibleItemIndex.toFloat() / (count - 1)
@@ -490,8 +496,13 @@ private fun BoxScope.DateFastScroller(
                             val mt = (rootHeightPx - topPx - bottomPx - handleHeightPx).coerceAtLeast(1f)
                             thumbTopPx = (thumbTopPx + dragAmount).coerceIn(0f, mt)
                             val f = thumbTopPx / mt
-                            scope.launch {
-                                state.scrollToItem((f * (total - 1)).toInt().coerceIn(0, total - 1))
+                            val target = (f * (total - 1)).toInt().coerceIn(0, total - 1)
+                            // Jump synchronously (no coroutine round-trip), and only when the
+                            // target item actually changed — keeps a fast scrub perfectly
+                            // in step with the finger without queueing redundant scrolls.
+                            if (target != lastRequestedIndex) {
+                                lastRequestedIndex = target
+                                state.requestScrollToItem(target)
                             }
                         },
                         onDragEnd = { dragging = false },
@@ -519,9 +530,9 @@ private fun BoxScope.DateFastScroller(
 }
 
 @Composable
-private fun DateHeader(label: String, allSelected: Boolean, onToggle: () -> Unit) {
+internal fun DateHeader(label: String, allSelected: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .height(56.dp)
             .padding(start = 12.dp, end = 4.dp, top = 12.dp),
@@ -573,6 +584,7 @@ private fun MediaThumb(
     onOpenWith: () -> Unit,
     onTrash: () -> Unit,
     onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(14.dp)
     var menuOpen by remember { mutableStateOf(false) }
@@ -583,9 +595,15 @@ private fun MediaThumb(
         animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow),
         label = "selectionScale"
     )
+    // The dim over sorted photos fades in/out (e.g. toggling the eye) instead of snapping.
+    val dimAlpha by animateFloatAsState(
+        targetValue = if (hasStatus && showIndicators) 0.38f else 1f,
+        animationSpec = tween(Motion.Fast, easing = Motion.Standard),
+        label = "thumbDim",
+    )
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .padding(3.dp)
             .aspectRatio(1f),
     ) {
@@ -598,7 +616,7 @@ private fun MediaThumb(
                     scaleY = selectionScale
                     this.shape = shape
                     clip = true
-                    alpha = if (hasStatus && showIndicators) 0.38f else 1f
+                    alpha = dimAlpha
                 }
                 .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                 .combinedClickable(
@@ -622,34 +640,44 @@ private fun MediaThumb(
                 else -> null
             }
 
-            // Малювання рамок, затемнень та іконок статусу по центру
-            if (markColor != null && showIndicators) {
-                val scrim = if (marked) markColor.copy(alpha = 0.34f) else Color.Black.copy(alpha = 0.34f)
-                Box(Modifier.matchParentSize().background(scrim))
-                Box(Modifier.matchParentSize().border(3.dp, markColor, shape))
+            // Малювання рамок, затемнень та іконок статусу по центру.
+            // The whole overlay fades with the eye toggle instead of blinking on/off.
+            if (markColor != null) {
+                AnimatedVisibility(
+                    visible = showIndicators,
+                    modifier = Modifier.matchParentSize(),
+                    enter = fadeIn(tween(Motion.Fast, easing = Motion.Standard)),
+                    exit = fadeOut(tween(Motion.Fast, easing = Motion.Standard)),
+                ) {
+                    Box(Modifier.fillMaxSize()) {
+                        val scrim = if (marked) markColor.copy(alpha = 0.34f) else Color.Black.copy(alpha = 0.34f)
+                        Box(Modifier.fillMaxSize().background(scrim))
+                        Box(Modifier.fillMaxSize().border(3.dp, markColor, shape))
 
-                val centerIcon = when {
-                    marked -> Icons.Filled.Delete
-                    kept -> Icons.Filled.Check
-                    favorited -> Icons.Filled.Star
-                    else -> null
-                }
-                val centerIconTint = when {
-                    marked -> Color.White.copy(alpha = 0.60f)
-                    kept -> Color.White
-                    favorited -> FavoriteGold
-                    else -> Color.Transparent
-                }
+                        val centerIcon = when {
+                            marked -> Icons.Filled.Delete
+                            kept -> Icons.Filled.Check
+                            favorited -> Icons.Filled.Star
+                            else -> null
+                        }
+                        val centerIconTint = when {
+                            marked -> Color.White.copy(alpha = 0.60f)
+                            kept -> Color.White
+                            favorited -> FavoriteGold
+                            else -> Color.Transparent
+                        }
 
-                if (centerIcon != null) {
-                    Icon(
-                        imageVector = centerIcon,
-                        contentDescription = null,
-                        tint = centerIconTint,
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .size(40.dp)
-                    )
+                        if (centerIcon != null) {
+                            Icon(
+                                imageVector = centerIcon,
+                                contentDescription = null,
+                                tint = centerIconTint,
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .size(40.dp)
+                            )
+                        }
+                    }
                 }
             }
 
@@ -682,9 +710,7 @@ private fun MediaThumb(
             }
         }
 
-        if (selectionMode) {
-            SelectionDot(selected = selected, modifier = Modifier.align(Alignment.TopStart))
-        }
+        AnimatedSelectionDot(visible = selectionMode, selected = selected, modifier = Modifier.align(Alignment.TopStart))
 
         DropdownMenu(
             expanded = menuOpen,
@@ -725,6 +751,20 @@ internal fun BoxScope.CornerBadge(alignment: Alignment, color: Color, icon: Imag
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
+    }
+}
+
+/** [SelectionDot] that pops in with a small spring when selection mode starts and fades away
+ *  when it ends, shared by every thumbnail/card so the whole app enters selection in one motion. */
+@Composable
+internal fun AnimatedSelectionDot(visible: Boolean, selected: Boolean, modifier: Modifier) {
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = fadeIn(tween(Motion.Faster)) + scaleIn(Motion.expressive(), initialScale = 0.6f),
+        exit = fadeOut(tween(Motion.Faster)) + scaleOut(tween(Motion.Faster), targetScale = 0.6f),
+    ) {
+        SelectionDot(selected = selected, modifier = Modifier)
     }
 }
 
@@ -792,11 +832,18 @@ internal fun sortLabel(order: SortOrder): String = stringResource(
     },
 )
 
+/** One icon per sort order, shared by every sort menu so they read identically. */
+internal fun sortIcon(order: SortOrder): ImageVector = when (order) {
+    SortOrder.NewestFirst -> Icons.Filled.Update
+    SortOrder.OldestFirst -> Icons.Filled.History
+    SortOrder.LargestFirst -> Icons.Filled.Storage
+}
+
 private fun fullDate(epochSeconds: Long): String =
     Instant.ofEpochSecond(epochSeconds).atZone(ZoneId.systemDefault()).toLocalDate()
         .format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.getDefault()))
 
-private fun groupByDate(
+internal fun groupByDate(
     items: List<MediaItem>,
     todayLabel: String,
     yesterdayLabel: String,

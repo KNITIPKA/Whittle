@@ -441,7 +441,8 @@ private fun AppHero(modifier: Modifier = Modifier) {
         modifier = modifier
             .size(96.dp)
             .background(
-                brush = Brush.linearGradient(listOf(Color(0xFF7C6CFF), Color(0xFF3F2FB8))),
+                // Match the launcher icon's dark background so the hero reads as the same logo.
+                brush = Brush.linearGradient(listOf(Color(0xFF20202A), Color(0xFF101015))),
                 shape = RoundedCornerShape(28.dp),
             ),
         contentAlignment = Alignment.Center,

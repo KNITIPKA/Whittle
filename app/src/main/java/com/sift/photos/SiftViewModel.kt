@@ -308,7 +308,12 @@ class SiftViewModel(app: Application) : AndroidViewModel(app) {
                 ?.let { target -> deck.indexOfFirst { it.id == target.id } }
                 ?.takeIf { it >= 0 }
                 ?: 0
-            s.copy(activeAlbum = album, deck = deck, currentIndex = startIndex, keptCount = 0, historyCount = 0)
+            s.copy(
+                activeAlbum = album, deck = deck, currentIndex = startIndex, keptCount = 0, historyCount = 0,
+                // A fresh session must not inherit the previous one's undo/return directions —
+                // a stale value would make the first card animate in from off-screen.
+                lastUndoDx = 0, lastUndoDy = 0, returnDx = 0, returnDy = 0,
+            )
         }
     }
 
@@ -523,12 +528,29 @@ class SiftViewModel(app: Application) : AndroidViewModel(app) {
         _state.update { s ->
             val active = s.activeAlbum
             val belongsToActive = active != null && (active.isAll || item.bucketId == active.id)
-            val newDeck = if (belongsToActive) {
-                s.deck.toMutableList().apply { add(s.currentIndex.coerceIn(0, size), item) }
-            } else {
-                s.deck
+            var newDeck = s.deck
+            var newIndex = s.currentIndex
+            if (belongsToActive) {
+                val deck = s.deck.toMutableList()
+                // A card swiped earlier this session is still in the deck list (only the index
+                // moved past it) — drop that copy before re-inserting, otherwise the deck would
+                // hold the same photo twice: the total/remaining counts inflate and undoing far
+                // enough back would show the photo a second time.
+                val existing = deck.indexOfFirst { it.id == item.id }
+                if (existing >= 0) {
+                    deck.removeAt(existing)
+                    if (existing < newIndex) newIndex--
+                }
+                newIndex = newIndex.coerceIn(0, deck.size)
+                deck.add(newIndex, item)
+                newDeck = deck
             }
-            s.copy(deck = newDeck, marked = s.marked.filterNot { it.id == item.id }, historyCount = history.size)
+            s.copy(
+                deck = newDeck,
+                currentIndex = newIndex,
+                marked = s.marked.filterNot { it.id == item.id },
+                historyCount = history.size,
+            )
         }
     }
 
@@ -696,12 +718,26 @@ class SiftViewModel(app: Application) : AndroidViewModel(app) {
             } else {
                 emptyList()
             }
-            val newDeck = if (reinsert.isNotEmpty()) {
-                s.deck.toMutableList().apply { addAll(s.currentIndex.coerceIn(0, size), reinsert) }
-            } else {
-                s.deck
+            var newDeck = s.deck
+            var newIndex = s.currentIndex
+            if (reinsert.isNotEmpty()) {
+                // Same de-duplication as restoreFromBin: swiped cards are still in the deck
+                // list, so drop the old copies (tracking how many sat before the index) before
+                // re-inserting the whole batch as the upcoming cards.
+                val ids = reinsert.mapTo(HashSet()) { it.id }
+                val deck = ArrayList<MediaItem>(s.deck.size + reinsert.size)
+                for ((idx, m) in s.deck.withIndex()) {
+                    if (ids.contains(m.id)) {
+                        if (idx < s.currentIndex) newIndex--
+                    } else {
+                        deck.add(m)
+                    }
+                }
+                newIndex = newIndex.coerceIn(0, deck.size)
+                deck.addAll(newIndex, reinsert)
+                newDeck = deck
             }
-            s.copy(deck = newDeck, marked = emptyList(), historyCount = history.size)
+            s.copy(deck = newDeck, currentIndex = newIndex, marked = emptyList(), historyCount = history.size)
         }
     }
 

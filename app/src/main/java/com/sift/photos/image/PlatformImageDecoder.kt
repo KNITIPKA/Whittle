@@ -8,6 +8,7 @@ import coil3.decode.Decoder
 import coil3.decode.ImageSource
 import coil3.fetch.SourceFetchResult
 import coil3.request.Options
+import coil3.request.allowHardware
 import coil3.size.Dimension
 import java.nio.ByteBuffer
 
@@ -23,11 +24,16 @@ class PlatformImageDecoder(
 ) : Decoder {
 
     override suspend fun decode(): DecodeResult {
-        val bytes = source.source().readByteArray()
         var sampled = false
-        val decoderSource = ImageDecoder.createSource(ByteBuffer.wrap(bytes))
+        // Decode straight from the file when we have one; only fall back to buffering the
+        // whole file into memory for pure streams.
+        val decoderSource = source.fileOrNull()?.let { ImageDecoder.createSource(it.toFile()) }
+            ?: ImageDecoder.createSource(ByteBuffer.wrap(source.source().readByteArray()))
         val bitmap = ImageDecoder.decodeBitmap(decoderSource) { decoder, info, _ ->
-            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            // Hardware bitmaps (when the request allows them) draw faster and live in GPU
+            // memory instead of the Java heap — fewer GC pauses on big HEIC/AVIF photos.
+            decoder.allocator =
+                if (options.allowHardware) ImageDecoder.ALLOCATOR_DEFAULT else ImageDecoder.ALLOCATOR_SOFTWARE
             decoder.isMutableRequired = false
             val targetWidth = options.size.width.toPx()
             val targetHeight = options.size.height.toPx()

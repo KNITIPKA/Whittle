@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -29,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sift.photos.R
+import kotlin.math.roundToInt
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -46,11 +48,13 @@ private class CardAnim(x: Float, y: Float, rot: Float) {
  * ([isReady] == false). Once ready, each card first squares up to centre, then flies off in its
  * swipe direction (green → right, red → left, yellow → up), and [onFinished] reveals the app.
  *
- * The stack is held for the whole warm-up, so on a slow phone the cards wait longer and on a fast
- * one they leave almost immediately; the exit itself is a fixed, snappy ~0.9 s.
+ * The stack is held for the whole warm-up, so on a slow phone the cards wait longer and on a
+ * fast one they leave almost immediately. [speed] scales the exit choreography: 1 = the full
+ * ~1 s flourish; smaller values play the exact same motion proportionally quicker — used when
+ * the app loaded fast, so a fast phone gets a fast launch instead of waiting on the animation.
  */
 @Composable
-fun WhittleSplash(isReady: Boolean, onFinished: () -> Unit) {
+fun WhittleSplash(isReady: Boolean, onFinished: () -> Unit, speed: Float = 1f) {
     val density = LocalDensity.current
     val cfg = LocalConfiguration.current
     val offX = with(density) { (cfg.screenWidthDp.dp + 200.dp).toPx() }
@@ -66,33 +70,35 @@ fun WhittleSplash(isReady: Boolean, onFinished: () -> Unit) {
         if (!isReady) return@LaunchedEffect
         val easeOut = FastOutSlowInEasing   // square-up to centre
         val easeIn = FastOutLinearInEasing  // fly off screen
+        // Every duration and gap runs through this, so the choreography compresses uniformly.
+        fun t(ms: Int): Int = (ms * speed).roundToInt().coerceAtLeast(1)
 
         // 1) green — straight out to the right
-        launch { green.rot.animateTo(24f, tween(300, easing = easeIn)) }
-        launch { green.alpha.animateTo(0f, tween(300, easing = easeIn)) }
-        launch { green.x.animateTo(offX, tween(300, easing = easeIn)) }
+        launch { green.rot.animateTo(24f, tween(t(300), easing = easeIn)) }
+        launch { green.alpha.animateTo(0f, tween(t(300), easing = easeIn)) }
+        launch { green.x.animateTo(offX, tween(t(300), easing = easeIn)) }
 
         // 2) while green flies, red squares up to centre, then flies left
-        delay(130)
+        delay(t(130).toLong())
         coroutineScope {
-            launch { red.y.animateTo(0f, tween(200, easing = easeOut)) }
-            launch { red.rot.animateTo(0f, tween(200, easing = easeOut)) }
-            red.x.animateTo(0f, tween(200, easing = easeOut))
+            launch { red.y.animateTo(0f, tween(t(200), easing = easeOut)) }
+            launch { red.rot.animateTo(0f, tween(t(200), easing = easeOut)) }
+            red.x.animateTo(0f, tween(t(200), easing = easeOut))
         }
-        launch { red.rot.animateTo(-26f, tween(290, easing = easeIn)) }
-        launch { red.alpha.animateTo(0f, tween(290, easing = easeIn)) }
-        launch { red.x.animateTo(-offX, tween(290, easing = easeIn)) }
+        launch { red.rot.animateTo(-26f, tween(t(290), easing = easeIn)) }
+        launch { red.alpha.animateTo(0f, tween(t(290), easing = easeIn)) }
+        launch { red.x.animateTo(-offX, tween(t(290), easing = easeIn)) }
 
         // 3) while red flies, yellow squares up, then flies up; then reveal the app
-        delay(130)
+        delay(t(130).toLong())
         coroutineScope {
-            launch { yellow.x.animateTo(0f, tween(200, easing = easeOut)) }
-            launch { yellow.rot.animateTo(0f, tween(200, easing = easeOut)) }
-            yellow.y.animateTo(0f, tween(200, easing = easeOut))
+            launch { yellow.x.animateTo(0f, tween(t(200), easing = easeOut)) }
+            launch { yellow.rot.animateTo(0f, tween(t(200), easing = easeOut)) }
+            yellow.y.animateTo(0f, tween(t(200), easing = easeOut))
         }
-        launch { titleAlpha.animateTo(0f, tween(220)) }
-        launch { yellow.alpha.animateTo(0f, tween(340, easing = easeIn)) }
-        yellow.y.animateTo(-offY, tween(340, easing = easeIn))
+        launch { titleAlpha.animateTo(0f, tween(t(220))) }
+        launch { yellow.alpha.animateTo(0f, tween(t(340), easing = easeIn)) }
+        yellow.y.animateTo(-offY, tween(t(340), easing = easeIn))
 
         onFinished()
     }
@@ -100,7 +106,8 @@ fun WhittleSplash(isReady: Boolean, onFinished: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0C0C10))
+            // Follows the app theme: white in light, dark in dark, black in OLED.
+            .background(MaterialTheme.colorScheme.background)
             // Swallow touches so nothing leaks to the app composing underneath the splash.
             .pointerInput(Unit) {
                 awaitPointerEventScope { while (true) { awaitPointerEvent().changes.forEach { it.consume() } } }
@@ -112,7 +119,7 @@ fun WhittleSplash(isReady: Boolean, onFinished: () -> Unit) {
         SplashCard(green, Brush.linearGradient(listOf(Color(0xFF43C488), Color(0xFF23A268))))
         Text(
             text = stringResource(R.string.app_name),
-            color = Color(0xFFF4F4F6),
+            color = MaterialTheme.colorScheme.onBackground,
             fontSize = 28.sp,
             fontWeight = FontWeight.Bold,
             modifier = Modifier

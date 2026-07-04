@@ -1,5 +1,7 @@
 package com.sift.photos.ui
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -59,6 +61,7 @@ import com.sift.photos.SiftViewModel
 import com.sift.photos.data.MediaFilter
 import com.sift.photos.data.MediaItem
 import com.sift.photos.data.SortOrder
+import com.sift.photos.theme.Motion
 import com.sift.photos.theme.SiftShapeScale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -92,13 +95,17 @@ fun BinScreen(
                             IconButton(onClick = { sortMenuOpen = true }) {
                                 Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = stringResource(R.string.action_sort))
                             }
-                            DropdownMenu(expanded = sortMenuOpen, onDismissRequest = { sortMenuOpen = false }) {
+                            DropdownMenu(
+                                expanded = sortMenuOpen,
+                                onDismissRequest = { sortMenuOpen = false },
+                                shape = RoundedCornerShape(20.dp),
+                            ) {
                                 SortOrder.entries.forEach { order ->
-                                    DropdownMenuItem(
-                                        text = { Text(sortLabel(order)) },
-                                        onClick = { binSort = order; sortMenuOpen = false },
-                                        trailingIcon = { if (order == binSort) Icon(Icons.Filled.Check, contentDescription = null) },
-                                    )
+                                    AppMenuItem(
+                                        text = sortLabel(order),
+                                        icon = sortIcon(order),
+                                        selected = order == binSort,
+                                    ) { binSort = order; sortMenuOpen = false }
                                 }
                             }
                         }
@@ -106,7 +113,11 @@ fun BinScreen(
                             IconButton(onClick = { filterMenuOpen = true }) {
                                 Icon(Icons.Filled.Tune, contentDescription = stringResource(R.string.action_filter))
                             }
-                            DropdownMenu(expanded = filterMenuOpen, onDismissRequest = { filterMenuOpen = false }) {
+                            DropdownMenu(
+                                expanded = filterMenuOpen,
+                                onDismissRequest = { filterMenuOpen = false },
+                                shape = RoundedCornerShape(20.dp),
+                            ) {
                                 FilterItem(stringResource(R.string.filter_photos_videos), MediaFilter.All, binFilter) { binFilter = it; filterMenuOpen = false }
                                 FilterItem(stringResource(R.string.filter_photos_only), MediaFilter.PhotosOnly, binFilter) { binFilter = it; filterMenuOpen = false }
                                 FilterItem(stringResource(R.string.filter_videos_only), MediaFilter.VideosOnly, binFilter) { binFilter = it; filterMenuOpen = false }
@@ -119,7 +130,13 @@ fun BinScreen(
         },
         containerColor = MaterialTheme.colorScheme.background,
     ) { innerPadding ->
-        if (ui.markedCount == 0) {
+        // Emptying/filling the bin fades between the grid and the empty state instead of snapping.
+        Crossfade(
+            targetState = ui.markedCount == 0,
+            animationSpec = tween(Motion.Fast, easing = Motion.Standard),
+            label = "binPhase",
+        ) { empty ->
+        if (empty) {
             EmptyBin(modifier = Modifier.padding(innerPadding))
         } else {
             Column(Modifier.padding(innerPadding)) {
@@ -146,10 +163,13 @@ fun BinScreen(
                             item = item,
                             onClick = { onOpenItem(item) },
                             onRestore = { viewModel.restoreFromBin(item) },
+                            // Restoring one item glides the rest into the gap.
+                            modifier = Modifier.animateItem(),
                         )
                     }
                 }
             }
+        }
         }
     }
 }
@@ -202,9 +222,9 @@ private fun BinSummary(count: Int, photos: Int, videos: Int, sizeLabel: String) 
 }
 
 @Composable
-private fun BinThumb(item: MediaItem, onClick: () -> Unit, onRestore: () -> Unit) {
+private fun BinThumb(item: MediaItem, onClick: () -> Unit, onRestore: () -> Unit, modifier: Modifier = Modifier) {
     Box(
-        modifier = Modifier
+        modifier = modifier
             .aspectRatio(1f)
             .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onClick)

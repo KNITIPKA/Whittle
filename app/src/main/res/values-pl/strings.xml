@@ -41,6 +41,7 @@
     <string name="sort_newest">Najpierw najnowsze</string>
     <string name="sort_oldest">Najpierw najstarsze</string>
     <string name="sort_largest">Najpierw największe</string>
+    <string name="trash_sort_recent">Ostatnio usunięte</string>
     <string name="date_today">Dziś</string>
     <string name="date_yesterday">Wczoraj</string>
     <string name="cd_scroll_by_date">Przewijaj według daty</string>

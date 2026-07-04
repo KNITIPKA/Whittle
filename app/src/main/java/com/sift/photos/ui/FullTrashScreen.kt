@@ -1,9 +1,11 @@
 package com.sift.photos.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.pager.HorizontalPager
@@ -28,15 +31,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.AutoDelete
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.Update
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -69,7 +74,7 @@ import coil3.compose.AsyncImage
 import com.sift.photos.R
 import com.sift.photos.SiftViewModel
 import com.sift.photos.data.MediaItem
-import com.sift.photos.data.SortOrder
+import com.sift.photos.theme.Motion
 
 /**
  * Whittle Full's "bin": a live view of the SYSTEM gallery trash (items the user swiped left).
@@ -87,7 +92,9 @@ fun FullTrashScreen(
 ) {
     val items by viewModel.trashedItems.collectAsStateWithLifecycle()
     val loading by viewModel.trashLoading.collectAsStateWithLifecycle()
-    var sortOrder by remember { mutableStateOf(SortOrder.NewestFirst) }
+    // Default: what you deleted last is at the top (sorted by the system's expiry stamp,
+    // which is set at the moment of deletion).
+    var sort by remember { mutableStateOf(TrashSort.RecentlyDeleted) }
     var sortMenuOpen by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf(emptySet<Long>()) }
     var confirmDelete by remember { mutableStateOf<List<MediaItem>?>(null) }
@@ -95,7 +102,26 @@ fun FullTrashScreen(
 
     LaunchedEffect(Unit) { viewModel.loadTrashedItems() }
 
-    val displayed = remember(items, sortOrder) { sortMedia(items, sortOrder) }
+    val displayed = remember(items, sort) {
+        when (sort) {
+            TrashSort.RecentlyDeleted -> items.sortedByDescending {
+                if (it.dateExpiresSeconds > 0) it.dateExpiresSeconds else it.dateAddedSeconds
+            }
+            TrashSort.NewestFirst -> items.sortedByDescending { it.dateAddedSeconds }
+            TrashSort.OldestFirst -> items.sortedBy { it.dateAddedSeconds }
+            TrashSort.LargestFirst -> items.sortedByDescending { it.sizeBytes }
+        }
+    }
+    // The by-date sorts browse like an album: sections with date headers. The other two stay flat.
+    val todayLabel = stringResource(R.string.date_today)
+    val yesterdayLabel = stringResource(R.string.date_yesterday)
+    val grouped = remember(displayed, sort, todayLabel, yesterdayLabel) {
+        if (sort == TrashSort.NewestFirst || sort == TrashSort.OldestFirst) {
+            groupByDate(displayed, todayLabel, yesterdayLabel)
+        } else {
+            emptyList()
+        }
+    }
     // Summary stats: recompute only when the list itself changes (not on selection toggles).
     val photoCount = remember(items) { items.count { !it.isVideo } }
     val videoCount = remember(items) { items.count { it.isVideo } }
@@ -152,14 +178,31 @@ fun FullTrashScreen(
                             IconButton(onClick = { sortMenuOpen = true }) {
                                 Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = stringResource(R.string.action_sort))
                             }
-                            DropdownMenu(expanded = sortMenuOpen, onDismissRequest = { sortMenuOpen = false }) {
-                                SortOrder.entries.forEach { order ->
-                                    DropdownMenuItem(
-                                        text = { Text(sortLabel(order)) },
-                                        onClick = { sortOrder = order; sortMenuOpen = false },
-                                        trailingIcon = { if (order == sortOrder) Icon(Icons.Filled.Check, contentDescription = null) },
-                                    )
-                                }
+                            DropdownMenu(
+                                expanded = sortMenuOpen,
+                                onDismissRequest = { sortMenuOpen = false },
+                                shape = RoundedCornerShape(20.dp),
+                            ) {
+                                AppMenuItem(
+                                    text = stringResource(R.string.trash_sort_recent),
+                                    icon = Icons.Filled.AutoDelete,
+                                    selected = sort == TrashSort.RecentlyDeleted,
+                                ) { sort = TrashSort.RecentlyDeleted; sortMenuOpen = false }
+                                AppMenuItem(
+                                    text = stringResource(R.string.sort_newest),
+                                    icon = Icons.Filled.Update,
+                                    selected = sort == TrashSort.NewestFirst,
+                                ) { sort = TrashSort.NewestFirst; sortMenuOpen = false }
+                                AppMenuItem(
+                                    text = stringResource(R.string.sort_oldest),
+                                    icon = Icons.Filled.History,
+                                    selected = sort == TrashSort.OldestFirst,
+                                ) { sort = TrashSort.OldestFirst; sortMenuOpen = false }
+                                AppMenuItem(
+                                    text = stringResource(R.string.sort_largest),
+                                    icon = Icons.Filled.Storage,
+                                    selected = sort == TrashSort.LargestFirst,
+                                ) { sort = TrashSort.LargestFirst; sortMenuOpen = false }
                             }
                         }
                     }
@@ -170,10 +213,23 @@ fun FullTrashScreen(
         containerColor = MaterialTheme.colorScheme.background,
     ) { innerPadding ->
         Box(Modifier.fillMaxSize().padding(innerPadding), contentAlignment = Alignment.Center) {
-            when {
-                loading && items.isEmpty() -> CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                items.isEmpty() -> EmptyTrash()
-                else -> Column(Modifier.fillMaxSize()) {
+            // Loading → grid → empty all cross-dissolve instead of snapping.
+            val phase = when {
+                loading && items.isEmpty() -> TrashPhase.Loading
+                items.isEmpty() -> TrashPhase.Empty
+                else -> TrashPhase.Content
+            }
+            Crossfade(
+                targetState = phase,
+                animationSpec = tween(Motion.Fast, easing = Motion.Standard),
+                label = "trashPhase",
+            ) { p ->
+            when (p) {
+                TrashPhase.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                }
+                TrashPhase.Empty -> EmptyTrash()
+                TrashPhase.Content -> Column(Modifier.fillMaxSize()) {
                     // While selecting, the summary reports the selection; otherwise the whole trash.
                     val summaryItems = if (selectionActive) items.filter { selected.contains(it.id) } else items
                     TrashSummary(
@@ -189,7 +245,7 @@ fun FullTrashScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        items(displayed, key = { it.id }) { item ->
+                        val trashThumb: @Composable (MediaItem, Modifier) -> Unit = { item, itemModifier ->
                             val isSelected = selected.contains(item.id)
                             TrashThumb(
                                 item = item,
@@ -203,10 +259,32 @@ fun FullTrashScreen(
                                     }
                                 },
                                 onLongClick = { selectedIds = if (isSelected) selected - item.id else selected + item.id },
+                                // Restores/deletes glide the remaining tiles into the gaps.
+                                modifier = itemModifier,
                             )
+                        }
+                        if (grouped.isEmpty()) {
+                            items(displayed, key = { it.id }) { item -> trashThumb(item, Modifier.animateItem()) }
+                        } else {
+                            grouped.forEach { (label, groupItems) ->
+                                val allSelected = groupItems.all { selected.contains(it.id) }
+                                item(span = { GridItemSpan(maxLineSpan) }, key = "header_$label") {
+                                    DateHeader(
+                                        label = label,
+                                        allSelected = allSelected,
+                                        onToggle = {
+                                            val ids = groupItems.mapTo(HashSet()) { it.id }
+                                            selectedIds = if (allSelected) selected - ids else selected + ids
+                                        },
+                                        modifier = Modifier.animateItem(),
+                                    )
+                                }
+                                items(groupItems, key = { it.id }) { item -> trashThumb(item, Modifier.animateItem()) }
+                            }
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -273,7 +351,14 @@ private fun TrashSummary(count: Int, photos: Int, videos: Int, sizeLabel: String
 }
 
 @Composable
-private fun TrashThumb(item: MediaItem, selected: Boolean, selectionMode: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
+private fun TrashThumb(
+    item: MediaItem,
+    selected: Boolean,
+    selectionMode: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     // Same selection feel as the gallery thumbnails: a springy scale-down + the white SelectionDot.
     val shape = RoundedCornerShape(14.dp)
     val selectionScale by animateFloatAsState(
@@ -281,7 +366,7 @@ private fun TrashThumb(item: MediaItem, selected: Boolean, selectionMode: Boolea
         animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow),
         label = "trashSelectionScale",
     )
-    Box(Modifier.padding(3.dp).aspectRatio(1f)) {
+    Box(modifier.padding(3.dp).aspectRatio(1f)) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -325,9 +410,15 @@ private fun TrashThumb(item: MediaItem, selected: Boolean, selectionMode: Boolea
                 }
             }
         }
-        if (selectionMode) SelectionDot(selected = selected, modifier = Modifier.align(Alignment.TopStart))
+        AnimatedSelectionDot(visible = selectionMode, selected = selected, modifier = Modifier.align(Alignment.TopStart))
     }
 }
+
+private enum class TrashPhase { Loading, Empty, Content }
+
+/** How the trash grid is ordered. [RecentlyDeleted] uses the system expiry stamp (set at the
+ *  moment of deletion); the by-date sorts browse with album-style date headers. */
+private enum class TrashSort { RecentlyDeleted, NewestFirst, OldestFirst, LargestFirst }
 
 @Composable
 private fun EmptyTrash() {
@@ -406,14 +497,18 @@ fun TrashDetailScreen(viewModel: SiftViewModel, startId: Long, trash: TrashActio
         HorizontalPager(
             state = pagerState,
             userScrollEnabled = currentScale <= 1.01f,
+            // Preload the neighbouring pages so swiping lands on an already-loaded photo.
+            beyondViewportPageCount = 1,
             modifier = Modifier.fillMaxSize().padding(innerPadding),
         ) { page ->
             val item = items.getOrNull(page) ?: return@HorizontalPager
             val isCurrent = page == pagerState.currentPage
+            // showCaption defaults to true: date & time, file name and size under the media,
+            // exactly like the bin viewer.
             if (item.isVideo) {
-                VideoPage(item = item, isCurrent = isCurrent, soundEnabled = soundEnabled, onToggleSound = { soundEnabled = !soundEnabled }, showCaption = false)
+                VideoPage(item = item, isCurrent = isCurrent, soundEnabled = soundEnabled, onToggleSound = { soundEnabled = !soundEnabled })
             } else {
-                ZoomableImage(item = item, isCurrent = isCurrent, onScaleChanged = { if (isCurrent) currentScale = it }, showCaption = false)
+                ZoomableImage(item = item, isCurrent = isCurrent, onScaleChanged = { if (isCurrent) currentScale = it })
             }
         }
     }

@@ -1,5 +1,6 @@
 package com.sift.photos.ui
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -46,6 +47,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.key
@@ -76,6 +78,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.size.Size
@@ -101,6 +104,9 @@ private val CardShape = RoundedCornerShape(30.dp)
 
 /** Whether cards draw the blurred "lightbox" backdrop (a deck setting). */
 private val LocalDeckBlur = staticCompositionLocalOf { true }
+
+/** The deck body's three faces; transitions between them cross-dissolve. */
+private enum class DeckPhase { Loading, Cards, Finished }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -191,26 +197,42 @@ fun SwipeDeckScreen(
                 .padding(bottom = dockReserve),
             contentAlignment = Alignment.Center,
         ) {
-            when {
-                ui.isLoading -> LoadingDeck()
-                ui.isFinished -> EmptyState(
-                    state = ui,
-                    onOpenBin = onOpenBin,
-                    onBack = onBack,
-                )
-                else -> CompositionLocalProvider(LocalDeckBlur provides settings.blurInDeck) {
-                    CardDeck(
-                        media = ui.deck,
-                        currentIndex = ui.currentIndex,
-                        controller = controller,
-                        soundEnabled = ui.soundEnabled,
-                        onToggleSound = { viewModel.toggleSound() },
-                        returnDx = ui.returnDx,
-                        returnDy = ui.returnDy,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 18.dp, vertical = 10.dp),
-                    )
+            // Cross-dissolve between loading / deck / finished, so the "all done" screen washes
+            // in after the last card instead of snapping. The cards themselves are untouched —
+            // the phase only changes when the deck starts or ends.
+            val phase = when {
+                ui.isLoading -> DeckPhase.Loading
+                ui.isFinished -> DeckPhase.Finished
+                else -> DeckPhase.Cards
+            }
+            Crossfade(
+                targetState = phase,
+                animationSpec = tween(Motion.Fast, easing = Motion.Standard),
+                label = "deckPhase",
+            ) { p ->
+                when (p) {
+                    DeckPhase.Loading -> LoadingDeck()
+                    DeckPhase.Finished -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        EmptyState(
+                            state = ui,
+                            onOpenBin = onOpenBin,
+                            onBack = onBack,
+                        )
+                    }
+                    DeckPhase.Cards -> CompositionLocalProvider(LocalDeckBlur provides settings.blurInDeck) {
+                        CardDeck(
+                            media = ui.deck,
+                            currentIndex = ui.currentIndex,
+                            controller = controller,
+                            soundEnabled = ui.soundEnabled,
+                            onToggleSound = { viewModel.toggleSound() },
+                            returnDx = ui.returnDx,
+                            returnDy = ui.returnDy,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 18.dp, vertical = 10.dp),
+                        )
+                    }
                 }
             }
         }
@@ -331,6 +353,32 @@ private fun CardDeck(
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+
+    // Warm up the cards just beyond the visible three: by the time a card becomes visible its
+    // full-size image (or video poster frame) is already decoded, so fast consecutive swipes
+    // never catch a blank card. Pure cache warming — nothing on screen changes.
+    LaunchedEffect(media, currentIndex, controller.size) {
+        val size = controller.size
+        if (size.width <= 0 || size.height <= 0) return@LaunchedEffect
+        val loader = SingletonImageLoader.get(context)
+        for (i in currentIndex + 3..minOf(currentIndex + 4, media.lastIndex)) {
+            loader.enqueue(
+                ImageRequest.Builder(context)
+                    .data(media[i].uri)
+                    .size(Size(size.width, size.height))
+                    .build(),
+            )
+        }
+    }
+
+    // Recompose the deck only when the return preview appears/disappears — NOT on every frame
+    // of a drag. The preview card and indicator read the live progress in the draw phase, so
+    // reading the raw value here would needlessly re-run this whole composable at 120 Hz.
+    val returnPreviewVisible by remember(controller) {
+        derivedStateOf { controller.downProgress > 0f }
+    }
+
     Box(
         modifier = modifier.onSizeChanged { controller.size = it },
         contentAlignment = Alignment.Center,
@@ -354,21 +402,24 @@ private fun CardDeck(
             }
         }
         // Live preview of the previous card returning, driven by the downward drag.
-        if (controller.downProgress > 0f && currentIndex > 0) {
+        if (returnPreviewVisible && currentIndex > 0) {
             val prev = media[currentIndex - 1]
             key("return_${prev.id}") {
                 ReturnPreviewCard(item = prev, controller = controller, returnDx = returnDx, returnDy = returnDy)
             }
-            ReturnIndicator(progress = controller.downProgress, modifier = Modifier.align(Alignment.Center))
+            ReturnIndicator(progressProvider = { controller.downProgress }, modifier = Modifier.align(Alignment.Center))
         }
     }
 }
 
 @Composable
-private fun ReturnIndicator(progress: Float, modifier: Modifier = Modifier) {
+private fun ReturnIndicator(progressProvider: () -> Float, modifier: Modifier = Modifier) {
     Row(
         modifier = modifier
             .graphicsLayer {
+                // Read the drag progress here, in the draw phase, so the indicator tracks the
+                // finger without recomposing anything.
+                val progress = progressProvider()
                 alpha = progress.coerceIn(0f, 1f)
                 val s = 0.85f + 0.15f * progress
                 scaleX = s

@@ -1,6 +1,6 @@
 package com.sift.photos.ui
 
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -24,7 +24,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
@@ -57,11 +58,11 @@ fun EmptyState(
         else -> DoneKind.CaughtUp
     }
 
-    val appear by animateFloatAsState(
-        targetValue = 1f,
-        animationSpec = Motion.expressive(),
-        label = "doneAppear",
-    )
+    // Entrance: the badge springs up from slightly small when the screen appears.
+    // (Must start at 0 and animate to 1 — animateFloatAsState with a constant target
+    // starts *at* the target, which silently skipped this animation before.)
+    val appear = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { appear.animateTo(1f, Motion.expressive()) }
 
     Column(
         modifier = modifier
@@ -70,7 +71,7 @@ fun EmptyState(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        HeroBadge(kind = kind, modifier = Modifier.scale(0.85f + 0.15f * appear))
+        HeroBadge(kind = kind, modifier = Modifier.scale(0.85f + 0.15f * appear.value))
 
         Spacer(Modifier.height(28.dp))
 

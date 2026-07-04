@@ -41,6 +41,7 @@
     <string name="sort_newest">Спочатку нові</string>
     <string name="sort_oldest">Спочатку старі</string>
     <string name="sort_largest">Спочатку великі</string>
+    <string name="trash_sort_recent">Нещодавно видалені</string>
     <string name="date_today">Сьогодні</string>
     <string name="date_yesterday">Вчора</string>
     <string name="cd_scroll_by_date">Прокрутка за датою</string>

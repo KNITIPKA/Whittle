@@ -236,15 +236,20 @@ private fun NavHost(viewModel: SiftViewModel, favoritesEnabled: Boolean) {
     }
     val startEnabled = when (val c = current) {
         Route.Home -> viewModel.allAlbum() != null
-        is Route.AlbumDetail -> viewModel.hasMediaForAlbum(c.album)
+        // Scanning the whole library is O(n); cache it per album/library/filter so the check
+        // doesn't rerun on every recomposition (e.g. each selection toggle).
+        is Route.AlbumDetail -> remember(c.album.id, ui.allMedia, settings.mediaFilter) {
+            viewModel.hasMediaForAlbum(c.album)
+        }
         else -> false
     }
     val onStart: () -> Unit = when (val c = current) {
         Route.Home -> ({ startSortingAll() })
         is Route.AlbumDetail -> {
             if (ui.manualSelectionActive && !ui.selectionActive) {
-                val items = sortMedia(viewModel.mediaForAlbum(c.album), settings.sortOrder)
-                ({ viewModel.toggleSelectAll(items) })
+                // Materialise the album's items only when the button is actually tapped —
+                // doing it here ran a full filter+sort on every recomposition while selecting.
+                ({ viewModel.toggleSelectAll(sortMedia(viewModel.mediaForAlbum(c.album), settings.sortOrder)) })
             } else {
                 ({ startSortingAlbum(c.album) })
             }
@@ -256,13 +261,18 @@ private fun NavHost(viewModel: SiftViewModel, favoritesEnabled: Boolean) {
         AnimatedContent(
             targetState = current,
             transitionSpec = {
+                // Material-style layered push: the screen on top travels the full width while
+                // the one underneath only drifts a third of it, so navigation reads as depth
+                // (a card sliding over a surface) rather than two flat pages scrolling by.
+                // Deeper routes always render on top, which is what makes the back gesture
+                // look like the top sheet sliding away to reveal the screen below.
                 val forward = targetState.level() >= initialState.level()
                 val slide = tween<IntOffset>(Motion.Enter, easing = Motion.EmphasizedDecelerate)
-                if (forward) {
-                    slideInHorizontally(slide) { it } togetherWith slideOutHorizontally(slide) { -it }
+                (if (forward) {
+                    slideInHorizontally(slide) { it } togetherWith slideOutHorizontally(slide) { -it / 3 }
                 } else {
-                    slideInHorizontally(slide) { -it } togetherWith slideOutHorizontally(slide) { it }
-                }
+                    slideInHorizontally(slide) { -it / 3 } togetherWith slideOutHorizontally(slide) { it }
+                }).apply { targetContentZIndex = targetState.level().toFloat() }
             },
             label = "nav",
         ) { route ->
@@ -420,7 +430,7 @@ private fun mediaPermissions(): Array<String> = buildList {
     }
 }.toTypedArray()
 
-private fun Context.hasMediaAccess(): Boolean {
+internal fun Context.hasMediaAccess(): Boolean {
     fun granted(permission: String) =
         ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
 

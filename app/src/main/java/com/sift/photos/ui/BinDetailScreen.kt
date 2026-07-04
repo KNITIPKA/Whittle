@@ -103,6 +103,9 @@ fun BinDetailScreen(viewModel: SiftViewModel, startId: Long, binActions: BinItem
         HorizontalPager(
             state = pagerState,
             userScrollEnabled = currentScale <= 1.01f,
+            // Compose the neighbouring pages ahead of time so their images are already
+            // loading (or loaded) before a swipe starts — paging lands on a ready photo.
+            beyondViewportPageCount = 1,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),

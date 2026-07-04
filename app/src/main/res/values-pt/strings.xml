@@ -41,6 +41,7 @@
     <string name="sort_newest">Mais recentes primeiro</string>
     <string name="sort_oldest">Mais antigos primeiro</string>
     <string name="sort_largest">Maiores primeiro</string>
+    <string name="trash_sort_recent">Excluídos recentemente</string>
     <string name="date_today">Hoje</string>
     <string name="date_yesterday">Ontem</string>
     <string name="cd_scroll_by_date">Rolar por data</string>

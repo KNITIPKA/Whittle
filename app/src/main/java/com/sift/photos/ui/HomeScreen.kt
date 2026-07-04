@@ -1,14 +1,18 @@
 package com.sift.photos.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,10 +34,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.PermMedia
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CircularProgressIndicator
@@ -52,6 +59,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -77,6 +85,7 @@ import com.sift.photos.SiftViewModel
 import com.sift.photos.data.Album
 import com.sift.photos.data.MediaFilter
 import com.sift.photos.theme.DeleteRed
+import com.sift.photos.theme.Motion
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -155,12 +164,23 @@ fun HomeScreen(
         },
         containerColor = MaterialTheme.colorScheme.background,
     ) { innerPadding ->
-        when {
-            ui.isLoading -> Box(Modifier.fillMaxSize().padding(innerPadding), Alignment.Center) {
+        // Fade between loading / empty / content instead of snapping.
+        val phase = when {
+            ui.isLoading -> HomePhase.Loading
+            ui.albums.isEmpty() -> HomePhase.Empty
+            else -> HomePhase.Content
+        }
+        Crossfade(
+            targetState = phase,
+            animationSpec = tween(Motion.Fast, easing = Motion.Standard),
+            label = "homePhase",
+        ) { p ->
+            when (p) {
+            HomePhase.Loading -> Box(Modifier.fillMaxSize().padding(innerPadding), Alignment.Center) {
                 CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
             }
 
-            ui.albums.isEmpty() -> Box(Modifier.fillMaxSize().padding(innerPadding), Alignment.Center) {
+            HomePhase.Empty -> Box(Modifier.fillMaxSize().padding(innerPadding), Alignment.Center) {
                 Text(
                     stringResource(R.string.home_empty_filter),
                     style = MaterialTheme.typography.bodyLarge,
@@ -168,13 +188,13 @@ fun HomeScreen(
                 )
             }
 
-            else -> {
+            HomePhase.Content -> {
                 val all = ui.albums.firstOrNull { it.isAll }
                 val pinnedSet = ui.pinnedAlbumIds
                 val pinned = ui.albums.filter { !it.isAll && pinnedSet.contains(it.id) }
                 val others = ui.albums.filter { !it.isAll && !pinnedSet.contains(it.id) }
                 val pullState = rememberPullToRefreshState()
-                val albumCard: @Composable (Album) -> Unit = { album ->
+                val albumCard: @Composable (Album, Modifier) -> Unit = { album, itemModifier ->
                     AlbumCard(
                         album = album,
                         marked = isAllMarked(album),
@@ -185,6 +205,7 @@ fun HomeScreen(
                         onClick = { if (albumSelectionMode) viewModel.toggleAlbumSelect(album) else onOpenAlbum(album) },
                         onSelect = { viewModel.toggleAlbumSelect(album) },
                         onTogglePin = { viewModel.togglePin(album) },
+                        modifier = itemModifier,
                     )
                 }
                 Box(Modifier.fillMaxSize()) {
@@ -212,7 +233,7 @@ fun HomeScreen(
                             verticalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
                             if (all != null) {
-                                item(span = { GridItemSpan(maxLineSpan) }) {
+                                item(span = { GridItemSpan(maxLineSpan) }, key = "hero") {
                                     AllMediaHero(
                                         album = all,
                                         marked = isAllMarked(all),
@@ -225,28 +246,41 @@ fun HomeScreen(
                                 }
                             }
                             if (pinned.isNotEmpty()) {
-                                item(span = { GridItemSpan(maxLineSpan) }) { SectionHeader(stringResource(R.string.section_pinned)) }
-                                items(pinned, key = { it.id }) { album -> albumCard(album) }
+                                item(span = { GridItemSpan(maxLineSpan) }, key = "sec_pinned") {
+                                    SectionHeader(stringResource(R.string.section_pinned))
+                                }
+                                // animateItem: pinning/unpinning and refresh reorders glide the
+                                // cards to their new spot instead of teleporting them.
+                                items(pinned, key = { it.id }) { album -> albumCard(album, Modifier.animateItem()) }
                             }
                             if (others.isNotEmpty()) {
-                                item(span = { GridItemSpan(maxLineSpan) }) { SectionHeader(stringResource(R.string.section_albums)) }
-                                items(others, key = { it.id }) { album -> albumCard(album) }
+                                item(span = { GridItemSpan(maxLineSpan) }, key = "sec_albums") {
+                                    SectionHeader(stringResource(R.string.section_albums))
+                                }
+                                items(others, key = { it.id }) { album -> albumCard(album, Modifier.animateItem()) }
                             }
                         }
                     }
                 }
             }
+            }
         }
     }
 }
 
+private enum class HomePhase { Loading, Empty, Content }
+
 @Composable
 internal fun FilterItem(label: String, value: MediaFilter, current: MediaFilter, onPick: (MediaFilter) -> Unit) {
-    DropdownMenuItem(
-        text = { Text(label) },
-        onClick = { onPick(value) },
-        trailingIcon = { if (value == current) Icon(Icons.Filled.Check, contentDescription = null) },
-    )
+    AppMenuItem(
+        text = label,
+        icon = when (value) {
+            MediaFilter.All -> Icons.Filled.PermMedia
+            MediaFilter.PhotosOnly -> Icons.Filled.Image
+            MediaFilter.VideosOnly -> Icons.Filled.Videocam
+        },
+        selected = value == current,
+    ) { onPick(value) }
 }
 
 @Composable
@@ -287,14 +321,27 @@ private fun AllMediaHero(
     val pulse = rememberPulse(updated)
     var menuOpen by remember { mutableStateOf(false) }
     val heroShape = RoundedCornerShape(28.dp)
+    // Press feedback: the card dips slightly under the finger, matching the dock buttons.
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(if (pressed) 0.97f else 1f, Motion.spatial(), label = "heroPress")
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(178.dp)
-            .graphicsLayer { scaleX = pulse; scaleY = pulse }
+            .graphicsLayer {
+                val s = pulse * pressScale
+                scaleX = s
+                scaleY = s
+            }
             .clip(heroShape)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-            .combinedClickable(onClick = onClick, onLongClick = { menuOpen = true })
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = ripple(),
+                onClick = onClick,
+                onLongClick = { menuOpen = true },
+            )
             .then(
                 when {
                     selected -> Modifier.border(3.dp, MaterialTheme.colorScheme.primary, heroShape)
@@ -320,7 +367,7 @@ private fun AllMediaHero(
         )
         if (marked) Box(Modifier.fillMaxSize().background(DeleteRed.copy(alpha = 0.22f)))
         if (selected) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)))
-        if (selectionMode) SelectionDot(selected = selected, modifier = Modifier.align(Alignment.TopEnd))
+        AnimatedSelectionDot(visible = selectionMode, selected = selected, modifier = Modifier.align(Alignment.TopEnd))
         DropdownMenu(
             expanded = menuOpen,
             onDismissRequest = { menuOpen = false },
@@ -365,15 +412,29 @@ private fun AlbumCard(
     onClick: () -> Unit,
     onSelect: () -> Unit,
     onTogglePin: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val pulse = rememberPulse(updated)
     var menuOpen by remember { mutableStateOf(false) }
     val cardShape = RoundedCornerShape(20.dp)
+    // Press feedback: the card dips slightly under the finger, matching the dock buttons.
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(if (pressed) 0.97f else 1f, Motion.spatial(), label = "cardPress")
     Column(
-        modifier = Modifier
-            .graphicsLayer { scaleX = pulse; scaleY = pulse }
+        modifier = modifier
+            .graphicsLayer {
+                val s = pulse * pressScale
+                scaleX = s
+                scaleY = s
+            }
             .clip(cardShape)
-            .combinedClickable(onClick = onClick, onLongClick = { menuOpen = true })
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = ripple(),
+                onClick = onClick,
+                onLongClick = { menuOpen = true },
+            )
             .padding(bottom = 2.dp),
     ) {
         Box(
@@ -400,11 +461,10 @@ private fun AlbumCard(
             if (selected) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)))
             // A pin badge marks albums kept at the top; hidden while selecting (the dot takes over).
             if (pinned && !selectionMode) CornerBadge(Alignment.TopStart, Color.Black.copy(alpha = 0.45f), Icons.Filled.PushPin)
-            if (selectionMode) {
-                SelectionDot(selected = selected, modifier = Modifier.align(Alignment.TopEnd))
-            } else if (marked) {
+            if (!selectionMode && marked) {
                 CornerBadge(Alignment.TopEnd, DeleteRed, Icons.Filled.Delete)
             }
+            AnimatedSelectionDot(visible = selectionMode, selected = selected, modifier = Modifier.align(Alignment.TopEnd))
             DropdownMenu(
                 expanded = menuOpen,
                 onDismissRequest = { menuOpen = false },

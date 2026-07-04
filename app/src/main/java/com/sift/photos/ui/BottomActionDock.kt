@@ -14,6 +14,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,6 +38,7 @@ import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -489,12 +492,16 @@ private fun BinDockLabel(photos: Int, videos: Int, bytes: Long) {
     ) {
         Icon(Icons.Filled.Delete, contentDescription = null, modifier = Modifier.size(24.dp))
         Column {
-            Text(
+            // Auto-sizing so a big tally ("562 photos · 56 videos") shrinks to fit the
+            // half-width button instead of getting chopped to "56 vid…".
+            BasicText(
                 text = counts,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 14.sp, stepSize = 0.5.sp),
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    color = LocalContentColor.current,
+                ),
             )
             Text(
                 text = formatSize(bytes),
@@ -507,15 +514,19 @@ private fun BinDockLabel(photos: Int, videos: Int, bytes: Long) {
 
 @Composable
 private fun DockText(text: String) {
-    Text(
-        // Uppercase reads as a deliberate, premium action label. Tracking kept tight so longer
-        // localised labels (e.g. "ПОВЕРНУТИ ВСІ", German compounds) still fit a half-button.
+    // Uppercase reads as a deliberate, premium action label. Auto-sizing (16sp down to 10sp)
+    // guarantees even the longest localised labels ("ПОВЕРНУТИ ВСІ", German compounds) fit a
+    // half-button without ever ellipsizing.
+    BasicText(
         text = text.uppercase(),
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.Bold,
-        letterSpacing = 0.3.sp,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
+        autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 16.sp, stepSize = 0.5.sp),
+        style = MaterialTheme.typography.titleMedium.copy(
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.3.sp,
+            color = LocalContentColor.current,
+        ),
     )
 }
 

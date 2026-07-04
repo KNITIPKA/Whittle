@@ -1,8 +1,13 @@
 package com.sift.photos.data
 
 import android.net.Uri
+import androidx.compose.runtime.Immutable
 
 /** A single image or video from the device's media store. */
+// @Immutable lets Compose skip re-rendering thumbnails/cards whose item didn't change —
+// without it, the platform Uri field makes the class "unstable" and every list cell
+// re-composes on unrelated state changes (including every frame of a card drag).
+@Immutable
 data class MediaItem(
     val id: Long,
     val uri: Uri,
@@ -14,4 +19,7 @@ data class MediaItem(
     val isVideo: Boolean,
     /** Video duration in milliseconds; 0 for images. */
     val durationMs: Long,
+    /** For items in the system trash: when they expire (≈ deletion time + 30 days), so
+     *  sorting by this descending = most recently deleted first. 0 for live items. */
+    val dateExpiresSeconds: Long = 0L,
 )

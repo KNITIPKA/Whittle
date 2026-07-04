@@ -62,6 +62,7 @@ class MediaStoreRepository(private val context: Context) {
         val sizeCol = getColumnIndexOrThrow(FileColumns.SIZE)
         val typeCol = getColumnIndexOrThrow(FileColumns.MEDIA_TYPE)
         val durationCol = getColumnIndex(FileColumns.DURATION)
+        val expiresCol = getColumnIndex(FileColumns.DATE_EXPIRES)
 
         val items = ArrayList<MediaItem>(count)
         while (moveToNext()) {
@@ -82,6 +83,7 @@ class MediaStoreRepository(private val context: Context) {
                 sizeBytes = getLong(sizeCol),
                 isVideo = isVideo,
                 durationMs = if (durationCol >= 0 && !isNull(durationCol)) getLong(durationCol) else 0L,
+                dateExpiresSeconds = if (expiresCol >= 0 && !isNull(expiresCol)) getLong(expiresCol) else 0L,
             )
         }
         return items
@@ -97,6 +99,7 @@ class MediaStoreRepository(private val context: Context) {
             FileColumns.SIZE,
             FileColumns.MEDIA_TYPE,
             FileColumns.DURATION,
+            FileColumns.DATE_EXPIRES,
         )
     }
 

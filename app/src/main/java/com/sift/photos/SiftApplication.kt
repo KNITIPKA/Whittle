@@ -4,9 +4,11 @@ import android.app.Application
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
+import coil3.memory.MemoryCache
 import coil3.request.CachePolicy
 import coil3.request.crossfade
 import coil3.video.VideoFrameDecoder
+import com.sift.photos.image.MediaStoreThumbnailFetcher
 import com.sift.photos.image.PlatformImageDecoder
 
 /**
@@ -18,17 +20,30 @@ class SiftApplication : Application(), SingletonImageLoader.Factory {
     override fun newImageLoader(context: PlatformContext): ImageLoader =
         ImageLoader.Builder(context)
             .components {
+                // Grid-sized requests are served from the system's persistent thumbnail
+                // cache (fast, and free of any app-side disk usage); everything below
+                // only sees the full-size requests that fall through.
+                add(MediaStoreThumbnailFetcher.Factory(context))
                 // Order matters: claim still images (incl. AVIF/HEIF) first, then videos.
                 add(PlatformImageDecoder.Factory())
                 add(VideoFrameDecoder.Factory())
+            }
+            // Roomier in-memory cache than Coil's default: thumbnails are small, so this
+            // buys a lot of scroll-back distance (and deck undo re-shows) per megabyte.
+            .memoryCache {
+                MemoryCache.Builder()
+                    .maxSizePercent(context, 0.35)
+                    .build()
             }
             // The on-disk cache is deliberately OFF. Every image here is one of the user's
             // own local files, so a persistent disk cache would just silently grow the app's
             // storage with downscaled duplicates of photos that are already on the device
             // (and are often about to be deleted) — wasteful, and at odds with the app's
-            // "nothing leaves your device" promise. Coil's default in-memory cache keeps
-            // scrolling and the swipe deck instant within a session without touching disk.
+            // "nothing leaves your device" promise. The system thumbnail cache (above) plus
+            // the in-memory cache keep scrolling and the swipe deck instant without it.
             .diskCachePolicy(CachePolicy.DISABLED)
-            .crossfade(true)
+            // Short crossfade: enough to soften a thumbnail popping in, but quick enough
+            // that a fast scroll reads as instant rather than a wall of fades.
+            .crossfade(100)
             .build()
 }
