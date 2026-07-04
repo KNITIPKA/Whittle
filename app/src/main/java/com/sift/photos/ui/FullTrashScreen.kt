@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -73,6 +74,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.sift.photos.R
 import com.sift.photos.SiftViewModel
+import com.sift.photos.TrashSort
 import com.sift.photos.data.MediaItem
 import com.sift.photos.theme.Motion
 
@@ -92,26 +94,22 @@ fun FullTrashScreen(
 ) {
     val items by viewModel.trashedItems.collectAsStateWithLifecycle()
     val loading by viewModel.trashLoading.collectAsStateWithLifecycle()
-    // Default: what you deleted last is at the top (sorted by the system's expiry stamp,
-    // which is set at the moment of deletion).
-    var sort by remember { mutableStateOf(TrashSort.RecentlyDeleted) }
+    // Sort lives in the ViewModel: default "recently deleted" (system expiry stamp, set at the
+    // moment of deletion), and it survives opening the full-screen viewer and coming back.
+    val sort by viewModel.trashSort.collectAsStateWithLifecycle()
     var sortMenuOpen by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf(emptySet<Long>()) }
     var confirmDelete by remember { mutableStateOf<List<MediaItem>?>(null) }
     var confirmRestore by remember { mutableStateOf(false) }
+    val gridState = rememberLazyGridState()
 
     LaunchedEffect(Unit) { viewModel.loadTrashedItems() }
 
-    val displayed = remember(items, sort) {
-        when (sort) {
-            TrashSort.RecentlyDeleted -> items.sortedByDescending {
-                if (it.dateExpiresSeconds > 0) it.dateExpiresSeconds else it.dateAddedSeconds
-            }
-            TrashSort.NewestFirst -> items.sortedByDescending { it.dateAddedSeconds }
-            TrashSort.OldestFirst -> items.sortedBy { it.dateAddedSeconds }
-            TrashSort.LargestFirst -> items.sortedByDescending { it.sizeBytes }
-        }
-    }
+    // Picking a new sort jumps back to the top, so e.g. "largest first" actually shows the
+    // biggest files rather than leaving you scrolled halfway down the previous order.
+    LaunchedEffect(sort) { gridState.animateScrollToItem(0) }
+
+    val displayed = remember(items, sort) { sortTrash(items, sort) }
     // The by-date sorts browse like an album: sections with date headers. The other two stay flat.
     val todayLabel = stringResource(R.string.date_today)
     val yesterdayLabel = stringResource(R.string.date_yesterday)
@@ -187,22 +185,22 @@ fun FullTrashScreen(
                                     text = stringResource(R.string.trash_sort_recent),
                                     icon = Icons.Filled.AutoDelete,
                                     selected = sort == TrashSort.RecentlyDeleted,
-                                ) { sort = TrashSort.RecentlyDeleted; sortMenuOpen = false }
+                                ) { viewModel.setTrashSort(TrashSort.RecentlyDeleted); sortMenuOpen = false }
                                 AppMenuItem(
                                     text = stringResource(R.string.sort_newest),
                                     icon = Icons.Filled.Update,
                                     selected = sort == TrashSort.NewestFirst,
-                                ) { sort = TrashSort.NewestFirst; sortMenuOpen = false }
+                                ) { viewModel.setTrashSort(TrashSort.NewestFirst); sortMenuOpen = false }
                                 AppMenuItem(
                                     text = stringResource(R.string.sort_oldest),
                                     icon = Icons.Filled.History,
                                     selected = sort == TrashSort.OldestFirst,
-                                ) { sort = TrashSort.OldestFirst; sortMenuOpen = false }
+                                ) { viewModel.setTrashSort(TrashSort.OldestFirst); sortMenuOpen = false }
                                 AppMenuItem(
                                     text = stringResource(R.string.sort_largest),
                                     icon = Icons.Filled.Storage,
                                     selected = sort == TrashSort.LargestFirst,
-                                ) { sort = TrashSort.LargestFirst; sortMenuOpen = false }
+                                ) { viewModel.setTrashSort(TrashSort.LargestFirst); sortMenuOpen = false }
                             }
                         }
                     }
@@ -239,6 +237,7 @@ fun FullTrashScreen(
                         sizeLabel = formatSize(if (selectionActive) summaryItems.sumOf { it.sizeBytes } else totalBytes),
                     )
                     LazyVerticalGrid(
+                        state = gridState,
                         columns = GridCells.Adaptive(minSize = 108.dp),
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp + DockContentHeight),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -416,9 +415,16 @@ private fun TrashThumb(
 
 private enum class TrashPhase { Loading, Empty, Content }
 
-/** How the trash grid is ordered. [RecentlyDeleted] uses the system expiry stamp (set at the
- *  moment of deletion); the by-date sorts browse with album-style date headers. */
-private enum class TrashSort { RecentlyDeleted, NewestFirst, OldestFirst, LargestFirst }
+/** Order a trash list. Shared by the grid and its full-screen viewer so paging matches the grid.
+ *  RecentlyDeleted uses the system expiry stamp (deletion time), falling back to date-added. */
+internal fun sortTrash(items: List<MediaItem>, sort: TrashSort): List<MediaItem> = when (sort) {
+    TrashSort.RecentlyDeleted -> items.sortedByDescending {
+        if (it.dateExpiresSeconds > 0) it.dateExpiresSeconds else it.dateAddedSeconds
+    }
+    TrashSort.NewestFirst -> items.sortedByDescending { it.dateAddedSeconds }
+    TrashSort.OldestFirst -> items.sortedBy { it.dateAddedSeconds }
+    TrashSort.LargestFirst -> items.sortedByDescending { it.sizeBytes }
+}
 
 @Composable
 private fun EmptyTrash() {
@@ -458,7 +464,11 @@ private fun EmptyTrash() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TrashDetailScreen(viewModel: SiftViewModel, startId: Long, trash: TrashActions, onBack: () -> Unit) {
-    val items by viewModel.trashedItems.collectAsStateWithLifecycle()
+    val rawItems by viewModel.trashedItems.collectAsStateWithLifecycle()
+    val sort by viewModel.trashSort.collectAsStateWithLifecycle()
+    // Page through the SAME order the grid shows, so swiping to the next item follows the
+    // active sort (e.g. the next-largest file) instead of the raw MediaStore order.
+    val items = remember(rawItems, sort) { sortTrash(rawItems, sort) }
 
     LaunchedEffect(items.isEmpty()) { if (items.isEmpty()) onBack() }
     if (items.isEmpty()) return

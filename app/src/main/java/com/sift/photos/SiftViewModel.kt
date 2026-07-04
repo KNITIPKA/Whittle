@@ -98,6 +98,11 @@ private data class SwipeRecord(
 
 private enum class OpType { Delete, Trash, Untrash, Favorite, Unfavorite }
 
+/** How the system-trash viewer orders its grid. Lives at file scope (and the current choice in
+ *  the ViewModel) so it's shared by the grid and its full-screen viewer, and survives navigation
+ *  between them. [RecentlyDeleted] uses the system expiry stamp set at the moment of deletion. */
+enum class TrashSort { RecentlyDeleted, NewestFirst, OldestFirst, LargestFirst }
+
 /** A planning mark applied to the current selection from the dock. */
 private enum class Mark { Delete, Keep, Favorite }
 
@@ -840,6 +845,11 @@ class SiftViewModel(app: Application) : AndroidViewModel(app) {
     val trashedItems = _trashedItems.asStateFlow()
     private val _trashLoading = MutableStateFlow(false)
     val trashLoading = _trashLoading.asStateFlow()
+    // The trash grid's sort order. Held here (not in the composable) so it survives opening the
+    // full-screen viewer and coming back, and so that viewer pages through the SAME order.
+    private val _trashSort = MutableStateFlow(TrashSort.RecentlyDeleted)
+    val trashSort = _trashSort.asStateFlow()
+    fun setTrashSort(sort: TrashSort) { _trashSort.value = sort }
     // Something was restored/deleted in the trash viewer, so the main library needs a refresh on exit.
     private var trashDirty = false
 
