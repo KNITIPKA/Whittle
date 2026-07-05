@@ -64,9 +64,19 @@ private val JXL_PREVIEW_TIER = JxlCacheTier("jxl_previews", 1280, 80)
 private fun tierCap(tier: JxlCacheTier): Long =
     if (tier === JXL_THUMB_TIER) JxlSupport.thumbCacheBytes else JxlSupport.previewCacheBytes
 
-/** At most this many JXL originals decode at once (each runs mostly on one core), so a burst
- *  of grid tiles clears quickly while the UI still has CPU left. */
-private const val JXL_DECODE_PERMITS = 4
+/** At most this many JXL originals decode at once. libjxl runs a multi-threaded parallel
+ *  runner PER decode (threads scale with image size), so two concurrent decodes already use
+ *  the whole CPU — more would just fight each other for cores. */
+private const val JXL_DECODE_PERMITS = 2
+
+/** Decode threads run at nice 9: below the UI (so scrolling stays smooth) but still in the
+ *  FOREGROUND cgroup. THREAD_PRIORITY_BACKGROUND would demote the decoder — and every worker
+ *  thread libjxl spawns from it — onto the little cores only, making decodes several times
+ *  slower; this keeps them on the big cores without competing with the interface. */
+private const val JXL_DECODE_NICE = 9
+
+/** Whether the first decode of a file checks for animation (see the probe site). */
+private const val PROBE_ANIMATION = true
 private val jxlDecodeGate = Semaphore(JXL_DECODE_PERMITS)
 private val jxlCacheWrites = AtomicInteger()
 
@@ -151,10 +161,14 @@ class MediaStoreThumbnailFetcher(
                         }
                         val bytes = source.readByteArray()
                         // Animated JXL: keep a static first-frame thumbnail for grids, but hand
-                        // full-size views the raw stream so AnimatedJxlDecoder plays them.
-                        val frames = runCatching {
-                            JxlAnimatedImage(bytes).use { it.numberOfFrames }
-                        }.getOrDefault(1)
+                        // full-size views the raw stream so AnimatedJxlDecoder plays them. The
+                        // probe walks the frame table only, and runs at most once per file —
+                        // afterwards either the marker or the preview cache short-circuits it.
+                        val frames = if (PROBE_ANIMATION) {
+                            runCatching { JxlAnimatedImage(bytes).use { it.numberOfFrames } }.getOrDefault(1)
+                        } else {
+                            1
+                        }
                         if (frames > 1) {
                             runCatching { animMarker(id).apply { parentFile?.mkdirs() }.createNewFile() }
                             if (!isThumbnail) {
@@ -170,11 +184,10 @@ class MediaStoreThumbnailFetcher(
                             // cache — a tile scrolled out of view would otherwise cancel at
                             // 80% done and pay the full cost again on the way back.
                             withContext(NonCancellable) {
-                                // Decode at background priority: libjxl saturates cores for
-                                // seconds, and at default priority that starves the UI thread —
-                                // this is what made scrolling stutter over uncached JXL tiles.
+                                // Lowered (but foreground) priority: the UI wins scheduling,
+                                // yet libjxl's worker threads keep access to the big cores.
                                 val previousPriority = Process.getThreadPriority(Process.myTid())
-                                Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+                                Process.setThreadPriority(JXL_DECODE_NICE)
                                 try {
                                     // The decode cost is per-original (libjxl always processes
                                     // the full frame), so decode once at preview size and derive
