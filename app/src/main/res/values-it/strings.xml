@@ -51,6 +51,7 @@
     <string name="jxl_enable_sub">Decodifica e mostra le foto .jxl</string>
     <string name="jxl_cache_title">Cache delle anteprime</string>
     <string name="jxl_cache_sub">Ogni foto viene decodificata una sola volta e poi servita da questa cache</string>
+    <string name="jxl_disabled_hint">Per vedere questa foto, attiva il supporto JPEG XL nelle Impostazioni</string>
     <string name="date_today">Oggi</string>
     <string name="date_yesterday">Ieri</string>
     <string name="cd_scroll_by_date">Scorri per data</string>

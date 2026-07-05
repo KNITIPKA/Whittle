@@ -51,6 +51,7 @@
     <string name="jxl_enable_sub">Décoder et afficher les photos .jxl</string>
     <string name="jxl_cache_title">Cache des aperçus</string>
     <string name="jxl_cache_sub">Chaque photo n\'est décodée qu\'une fois, puis servie depuis ce cache</string>
+    <string name="jxl_disabled_hint">Pour afficher cette photo, activez la prise en charge de JPEG XL dans les réglages</string>
     <string name="date_today">Aujourd\'hui</string>
     <string name="date_yesterday">Hier</string>
     <string name="cd_scroll_by_date">Faire défiler par date</string>

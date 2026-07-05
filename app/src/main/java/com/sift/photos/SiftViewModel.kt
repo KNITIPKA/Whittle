@@ -956,6 +956,9 @@ class SiftViewModel(app: Application) : AndroidViewModel(app) {
             warmJxlThumbnails(_state.value.allMedia)
         } else {
             jxlWarmJob?.cancel()
+            // Drop already-decoded bitmaps so JXL photos disappear immediately, not only
+            // after a restart. (Other images just reload from their fast caches.)
+            SingletonImageLoader.get(getApplication()).memoryCache?.clear()
         }
     }
 

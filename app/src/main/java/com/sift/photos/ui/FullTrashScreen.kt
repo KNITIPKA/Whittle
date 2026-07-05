@@ -385,18 +385,22 @@ private fun TrashThumb(
                 .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                 .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         ) {
-            // Pulses until the thumbnail arrives (see LoadingPulse).
-            var thumbLoaded by remember { mutableStateOf(false) }
-            LoadingPulse(visible = !thumbLoaded, modifier = Modifier.matchParentSize())
-            AsyncImage(
-                model = item.uri,
-                contentDescription = item.displayName,
-                contentScale = ContentScale.Crop,
-                onState = { state ->
-                    thumbLoaded = state is AsyncImagePainter.State.Success || state is AsyncImagePainter.State.Error
-                },
-                modifier = Modifier.fillMaxSize(),
-            )
+            if (item.isJxlFile && !LocalJxlEnabled.current) {
+                JxlDisabledStub(showHint = false, modifier = Modifier.fillMaxSize())
+            } else {
+                // Pulses until the thumbnail arrives (see LoadingPulse).
+                var thumbLoaded by remember { mutableStateOf(false) }
+                LoadingPulse(visible = !thumbLoaded, modifier = Modifier.matchParentSize())
+                AsyncImage(
+                    model = item.uri,
+                    contentDescription = item.displayName,
+                    contentScale = ContentScale.Crop,
+                    onState = { state ->
+                        thumbLoaded = state is AsyncImagePainter.State.Success || state is AsyncImagePainter.State.Error
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
             // One combined pill (duration · size) — the two separate corner badges used to
             // overlap each other on long values like "1:38:51" + "3.4 GB".
             ThumbInfoBadge(item = item, showSize = true)

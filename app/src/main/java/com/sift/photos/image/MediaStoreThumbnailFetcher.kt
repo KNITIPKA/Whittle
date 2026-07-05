@@ -18,8 +18,10 @@ import coil3.fetch.ImageFetchResult
 import coil3.fetch.SourceFetchResult
 import coil3.request.Options
 import coil3.size.Dimension
+import com.awxkee.jxlcoder.JxlAnimatedImage
 import com.awxkee.jxlcoder.JxlCoder
 import com.awxkee.jxlcoder.ScaleMode
+import okio.Buffer
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -111,7 +113,8 @@ class MediaStoreThumbnailFetcher(
         val isThumbnail = maxOf(width, height) <= MAX_THUMBNAIL_DIMENSION
         val tier = if (isThumbnail) JXL_THUMB_TIER else JXL_PREVIEW_TIER
         // 1) Our persistent JXL cache (fastest path for JXL, one file-exists check for others).
-        if (JxlSupport.enabled) {
+        //    Full-size requests for files marked animated skip it — the decoder plays those.
+        if (JxlSupport.enabled && (isThumbnail || !animMarker(data.lastPathSegment.orEmpty()).exists())) {
             readCachedJxl(tier)?.let { cached ->
                 return ImageFetchResult(cached.asImage(), isSampled = true, dataSource = DataSource.DISK)
             }
@@ -140,10 +143,28 @@ class MediaStoreThumbnailFetcher(
                 try {
                     lock.withLock {
                         // Another request may have decoded this photo while we waited.
-                        readCachedJxl(tier)?.let {
-                            return ImageFetchResult(it.asImage(), isSampled = true, dataSource = DataSource.DISK)
+                        // (Animated files skip the preview tier — the decoder animates them.)
+                        if (isThumbnail || !animMarker(id).exists()) {
+                            readCachedJxl(tier)?.let {
+                                return ImageFetchResult(it.asImage(), isSampled = true, dataSource = DataSource.DISK)
+                            }
                         }
                         val bytes = source.readByteArray()
+                        // Animated JXL: keep a static first-frame thumbnail for grids, but hand
+                        // full-size views the raw stream so AnimatedJxlDecoder plays them.
+                        val frames = runCatching {
+                            JxlAnimatedImage(bytes).use { it.numberOfFrames }
+                        }.getOrDefault(1)
+                        if (frames > 1) {
+                            runCatching { animMarker(id).apply { parentFile?.mkdirs() }.createNewFile() }
+                            if (!isThumbnail) {
+                                return SourceFetchResult(
+                                    source = ImageSource(Buffer().write(bytes), options.fileSystem),
+                                    mimeType = "image/jxl",
+                                    dataSource = DataSource.DISK,
+                                )
+                            }
+                        }
                         val bitmap = jxlDecodeGate.withPermit {
                             // Once a slow decode has started, always finish it and write the
                             // cache — a tile scrolled out of view would otherwise cancel at
@@ -212,6 +233,10 @@ class MediaStoreThumbnailFetcher(
         val id = data.lastPathSegment?.takeIf { it.isNotEmpty() } ?: return null
         return File(File(context.cacheDir, tier.dirName), "$id.jpg")
     }
+
+    /** Marker recording that this media id is an ANIMATED JXL (established on first decode). */
+    private fun animMarker(id: String): File =
+        File(File(context.cacheDir, JXL_PREVIEW_TIER.dirName), "$id.anim")
 
     private fun readCachedJxl(tier: JxlCacheTier): Bitmap? {
         val file = cacheFile(tier) ?: return null

@@ -90,6 +90,7 @@
     <string name="jxl_enable_sub">Decode and display .jxl photos</string>
     <string name="jxl_cache_title">Preview cache</string>
     <string name="jxl_cache_sub">Each photo is decoded only once, then served from this cache</string>
+    <string name="jxl_disabled_hint">To view this photo, enable JPEG XL support in Settings</string>
     <string name="date_today">Today</string>
     <string name="date_yesterday">Yesterday</string>
     <string name="cd_scroll_by_date">Scroll by date</string>

@@ -110,9 +110,6 @@ private val CardShape = RoundedCornerShape(30.dp)
 /** Whether cards draw the blurred "lightbox" backdrop (a deck setting). */
 private val LocalDeckBlur = staticCompositionLocalOf { true }
 
-/** Whether JPEG XL support is on (the settings switch) — gates the HD button on cards. */
-private val LocalJxlEnabled = staticCompositionLocalOf { false }
-
 /** Media ids the user flipped to full-quality HD. Process-wide (not per-card state), so
  *  closing and reopening a card — or the whole deck — keeps the photo in HD and the button
  *  green. Tapping the green button removes the id, dropping back to the preview. */
@@ -232,10 +229,7 @@ fun SwipeDeckScreen(
                             onBack = onBack,
                         )
                     }
-                    DeckPhase.Cards -> CompositionLocalProvider(
-                        LocalDeckBlur provides settings.blurInDeck,
-                        LocalJxlEnabled provides settings.jxlEnabled,
-                    ) {
+                    DeckPhase.Cards -> CompositionLocalProvider(LocalDeckBlur provides settings.blurInDeck) {
                         CardDeck(
                             media = ui.deck,
                             currentIndex = ui.currentIndex,
@@ -722,7 +716,7 @@ private fun MediaCard(
             // sits in focus and aspect-ratio letterboxing never shows empty bars.
             // Rendered on the top + next card so it's already visible mid-swipe.
             // Can be turned off in Theme settings (then letterboxing is the plain card colour).
-            if (showBackdrop && LocalDeckBlur.current) {
+            if (showBackdrop && LocalDeckBlur.current && !(item.isJxlFile && !LocalJxlEnabled.current)) {
                 AsyncImage(
                     model = ImageRequest.Builder(LocalContext.current)
                         .data(item.uri)

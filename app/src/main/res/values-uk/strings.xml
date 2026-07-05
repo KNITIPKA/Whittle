@@ -51,6 +51,7 @@
     <string name="jxl_enable_sub">Декодувати й показувати фото .jxl</string>
     <string name="jxl_cache_title">Кеш превʼю</string>
     <string name="jxl_cache_sub">Кожне фото декодується лише раз, далі береться з кешу</string>
+    <string name="jxl_disabled_hint">Щоб побачити це фото, увімкніть підтримку JPEG XL у налаштуваннях</string>
     <string name="date_today">Сьогодні</string>
     <string name="date_yesterday">Вчора</string>
     <string name="cd_scroll_by_date">Прокрутка за датою</string>

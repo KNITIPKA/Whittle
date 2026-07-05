@@ -230,18 +230,22 @@ private fun BinThumb(item: MediaItem, onClick: () -> Unit, onRestore: () -> Unit
             .clickable(onClick = onClick)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest),
     ) {
-        // Pulses until the thumbnail arrives (see LoadingPulse).
-        var thumbLoaded by remember { mutableStateOf(false) }
-        LoadingPulse(visible = !thumbLoaded, modifier = Modifier.matchParentSize())
-        AsyncImage(
-            model = item.uri,
-            contentDescription = item.displayName,
-            contentScale = ContentScale.Crop,
-            onState = { state ->
-                thumbLoaded = state is AsyncImagePainter.State.Success || state is AsyncImagePainter.State.Error
-            },
-            modifier = Modifier.fillMaxSize(),
-        )
+        if (item.isJxlFile && !LocalJxlEnabled.current) {
+            JxlDisabledStub(showHint = false, modifier = Modifier.fillMaxSize())
+        } else {
+            // Pulses until the thumbnail arrives (see LoadingPulse).
+            var thumbLoaded by remember { mutableStateOf(false) }
+            LoadingPulse(visible = !thumbLoaded, modifier = Modifier.matchParentSize())
+            AsyncImage(
+                model = item.uri,
+                contentDescription = item.displayName,
+                contentScale = ContentScale.Crop,
+                onState = { state ->
+                    thumbLoaded = state is AsyncImagePainter.State.Success || state is AsyncImagePainter.State.Error
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
 
         // One combined pill: "▶ duration · size" for videos, just the size for photos.
         ThumbInfoBadge(item = item, showSize = true)

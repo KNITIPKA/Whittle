@@ -51,6 +51,7 @@
     <string name="jxl_enable_sub">Dekoduj i wyświetlaj zdjęcia .jxl</string>
     <string name="jxl_cache_title">Pamięć podręczna podglądów</string>
     <string name="jxl_cache_sub">Każde zdjęcie jest dekodowane tylko raz, potem czytane z tej pamięci</string>
+    <string name="jxl_disabled_hint">Aby zobaczyć to zdjęcie, włącz obsługę JPEG XL w ustawieniach</string>
     <string name="date_today">Dziś</string>
     <string name="date_yesterday">Wczoraj</string>
     <string name="cd_scroll_by_date">Przewijaj według daty</string>
