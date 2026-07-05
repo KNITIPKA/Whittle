@@ -6,7 +6,6 @@ import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.memory.MemoryCache
 import coil3.request.CachePolicy
-import coil3.request.crossfade
 import coil3.util.DebugLogger
 import coil3.video.VideoFrameDecoder
 import com.sift.photos.data.SettingsStore
@@ -46,11 +45,11 @@ class SiftApplication : Application(), SingletonImageLoader.Factory {
                 add(PlatformImageDecoder.Factory())
                 add(VideoFrameDecoder.Factory())
             }
-            // Roomier in-memory cache than Coil's default: thumbnails are small, so this
-            // buys a lot of scroll-back distance (and deck undo re-shows) per megabyte.
+            // Large in-memory cache (like fast gallery apps use): thumbnails are small, so
+            // most of the browsed library stays in RAM — scrolling back is always instant.
             .memoryCache {
                 MemoryCache.Builder()
-                    .maxSizePercent(context, 0.35)
+                    .maxSizePercent(context, 0.65)
                     .build()
             }
             // The on-disk cache is deliberately OFF. Every image here is one of the user's
@@ -60,9 +59,8 @@ class SiftApplication : Application(), SingletonImageLoader.Factory {
             // "nothing leaves your device" promise. The system thumbnail cache (above) plus
             // the in-memory cache keep scrolling and the swipe deck instant without it.
             .diskCachePolicy(CachePolicy.DISABLED)
-            // Short crossfade: enough to soften a thumbnail popping in, but quick enough
-            // that a fast scroll reads as instant rather than a wall of fades.
-            .crossfade(100)
+            // No crossfade: images pop in the frame they're ready, which reads as faster
+            // than any fade — the same choice the snappiest gallery apps make.
             // Debug builds log every image request's fetcher/decoder and outcome to logcat.
             .apply { if (BuildConfig.DEBUG) logger(DebugLogger()) }
             .build()

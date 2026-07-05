@@ -702,6 +702,16 @@ private fun MediaCard(
     val hdScope = rememberCoroutineScope()
     val hdHaptics = rememberAppHaptics()
 
+    // Pinch-to-zoom automatically pulls the full-resolution decode (same as tapping HD),
+    // so zooming a JPEG XL photo just sharpens on its own — no button press needed.
+    val zoomedIn = contentScale > 1.15f
+    LaunchedEffect(zoomedIn) {
+        if (zoomedIn && isJxlStill && !hdEnabledIds.containsKey(item.id)) {
+            hdRequestedAt = System.currentTimeMillis()
+            hdEnabledIds[item.id] = true
+        }
+    }
+
     Surface(
         modifier = modifier.graphicsLayer {
             scaleX = hdPulse.value

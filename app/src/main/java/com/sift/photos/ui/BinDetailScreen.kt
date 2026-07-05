@@ -138,6 +138,14 @@ internal fun ZoomableImage(item: MediaItem, isCurrent: Boolean, onScaleChanged: 
     var pan by remember { mutableStateOf(Offset.Zero) }
     var boxSize by remember { mutableStateOf(IntSize.Zero) }
 
+    // Zooming a JPEG XL photo automatically pulls the full-resolution decode over the cached
+    // preview, so pinching in sharpens on its own (stays on once triggered for this view).
+    var hdWanted by remember { mutableStateOf(false) }
+    val jxlZoomable = item.isJxlFile && LocalJxlEnabled.current
+    LaunchedEffect(zoom > 1.15f) {
+        if (zoom > 1.15f && jxlZoomable) hdWanted = true
+    }
+
     // Leaving this page resets it, so flicking back always lands on a clean, un-zoomed photo.
     LaunchedEffect(isCurrent) {
         if (!isCurrent) {
@@ -190,6 +198,7 @@ internal fun ZoomableImage(item: MediaItem, isCurrent: Boolean, onScaleChanged: 
             ProgressiveImage(
                 item = item,
                 contentDescription = item.displayName,
+                hd = hdWanted,
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {

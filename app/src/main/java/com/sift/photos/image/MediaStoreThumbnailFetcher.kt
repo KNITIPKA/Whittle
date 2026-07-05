@@ -65,9 +65,9 @@ private fun tierCap(tier: JxlCacheTier): Long =
     if (tier === JXL_THUMB_TIER) JxlSupport.thumbCacheBytes else JxlSupport.previewCacheBytes
 
 /** At most this many JXL originals decode at once. libjxl runs a multi-threaded parallel
- *  runner PER decode (threads scale with image size), so two concurrent decodes already use
- *  the whole CPU — more would just fight each other for cores. */
-private const val JXL_DECODE_PERMITS = 2
+ *  runner PER decode (threads scale with image size), so a few concurrent decodes already
+ *  use the whole CPU — more would just fight each other for cores. */
+private const val JXL_DECODE_PERMITS = 3
 
 /** Decode threads run at nice 9: below the UI (so scrolling stays smooth) but still in the
  *  FOREGROUND cgroup. THREAD_PRIORITY_BACKGROUND would demote the decoder — and every worker
