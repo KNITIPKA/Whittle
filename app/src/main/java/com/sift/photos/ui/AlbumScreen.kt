@@ -717,36 +717,45 @@ private fun MediaThumb(
 }
 
 /**
- * The single bottom-left info pill on a grid thumbnail: "▶ 1:38:51 · 3.4 GB" for videos,
- * just "3.4 GB" for photos. Replaces the old pair of independent badges (size bottom-left,
- * duration bottom-right) that overlapped each other on long values.
+ * The single bottom-left info chip on a grid thumbnail. A video shows its duration (with a play
+ * glyph); when [showSize] is on the file size sits on a SECOND line beneath it. Stacking rather
+ * than joining them on one line is what keeps "1:38:51" and "3.4 GB" both fully readable on a
+ * narrow tile — the old side-by-side pills overlapped, and a single joined pill ran off the edge.
  */
 @Composable
 internal fun BoxScope.ThumbInfoBadge(item: MediaItem, showSize: Boolean) {
-    val parts = buildList {
-        if (item.isVideo) add(formatDuration(item.durationMs))
-        if (showSize) add(formatSize(item.sizeBytes))
-    }
-    if (parts.isEmpty()) return
-    Row(
+    val hasDuration = item.isVideo
+    val hasSize = showSize
+    if (!hasDuration && !hasSize) return
+    // A rounded rectangle when it's two lines; a full pill when it's a single short line.
+    val shape = if (hasDuration && hasSize) RoundedCornerShape(10.dp) else RoundedCornerShape(50)
+    Column(
         modifier = Modifier
             .align(Alignment.BottomStart)
             .padding(6.dp)
-            .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(50))
+            .background(Color.Black.copy(alpha = 0.58f), shape)
             .padding(horizontal = 7.dp, vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (item.isVideo) {
-            Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
-            Spacer(Modifier.size(3.dp))
+        if (hasDuration) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
+                Spacer(Modifier.size(3.dp))
+                Text(
+                    text = formatDuration(item.durationMs),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White,
+                    maxLines = 1,
+                )
+            }
         }
-        Text(
-            text = parts.joinToString(" · "),
-            style = MaterialTheme.typography.labelSmall,
-            color = Color.White,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        if (hasSize) {
+            Text(
+                text = formatSize(item.sizeBytes),
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = if (hasDuration) 0.85f else 1f),
+                maxLines = 1,
+            )
+        }
     }
 }
 
