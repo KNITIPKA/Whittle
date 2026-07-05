@@ -71,6 +71,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
 import com.sift.photos.R
 import com.sift.photos.SiftViewModel
 import com.sift.photos.TrashSort
@@ -384,10 +385,14 @@ private fun TrashThumb(
                 .background(MaterialTheme.colorScheme.surfaceContainerHighest)
                 .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         ) {
+            // Pulses until the thumbnail arrives (see LoadingPulse).
+            var thumbLoaded by remember { mutableStateOf(false) }
+            LoadingPulse(visible = !thumbLoaded, modifier = Modifier.matchParentSize())
             AsyncImage(
                 model = item.uri,
                 contentDescription = item.displayName,
                 contentScale = ContentScale.Crop,
+                onState = { state -> thumbLoaded = state is AsyncImagePainter.State.Success },
                 modifier = Modifier.fillMaxSize(),
             )
             // One combined pill (duration · size) — the two separate corner badges used to

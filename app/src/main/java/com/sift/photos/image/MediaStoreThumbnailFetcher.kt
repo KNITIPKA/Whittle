@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.CancellationSignal
+import android.os.Process
 import android.provider.MediaStore
 import coil3.ImageLoader
 import coil3.Uri
@@ -38,6 +39,11 @@ import okio.source
 /** Requests at or below this edge length are "thumbnails" (grid cells, covers, the deck's
  *  blurred backdrop); anything larger is a full-screen view (deck cards, the bin viewer). */
 private const val MAX_THUMBNAIL_DIMENSION = 640
+
+/** Requests larger than this bypass the fetcher entirely (→ full-quality decode through the
+ *  normal pipeline). This is how the deck's HD button asks for the real thing: it requests a
+ *  size above the cap, which the preview cache is deliberately not allowed to answer. */
+private const val MAX_HANDLED_DIMENSION = 2000
 
 /** How long the system thumbnail provider gets to answer. Normally it replies in a few ms,
  *  but after bulk restores/deletes MediaProvider can be busy re-generating thumbnails for
@@ -131,17 +137,26 @@ class MediaStoreThumbnailFetcher(
                             // cache — a tile scrolled out of view would otherwise cancel at
                             // 80% done and pay the full cost again on the way back.
                             withContext(NonCancellable) {
-                                // The decode cost is per-original (libjxl always processes the
-                                // full frame), so decode once at preview size and derive the
-                                // grid thumbnail from it — one decode fills both tiers.
-                                val preview = JxlCoder.decodeSampled(
-                                    bytes, JXL_PREVIEW_TIER.side, JXL_PREVIEW_TIER.side,
-                                    scaleMode = ScaleMode.FIT,
-                                )
-                                writeCachedJxl(JXL_PREVIEW_TIER, preview)
-                                val thumb = scaleToFit(preview, JXL_THUMB_TIER.side)
-                                writeCachedJxl(JXL_THUMB_TIER, thumb)
-                                if (isThumbnail) thumb else preview
+                                // Decode at background priority: libjxl saturates cores for
+                                // seconds, and at default priority that starves the UI thread —
+                                // this is what made scrolling stutter over uncached JXL tiles.
+                                val previousPriority = Process.getThreadPriority(Process.myTid())
+                                Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+                                try {
+                                    // The decode cost is per-original (libjxl always processes
+                                    // the full frame), so decode once at preview size and derive
+                                    // the grid thumbnail — one decode fills both tiers.
+                                    val preview = JxlCoder.decodeSampled(
+                                        bytes, JXL_PREVIEW_TIER.side, JXL_PREVIEW_TIER.side,
+                                        scaleMode = ScaleMode.FIT,
+                                    )
+                                    writeCachedJxl(JXL_PREVIEW_TIER, preview)
+                                    val thumb = scaleToFit(preview, JXL_THUMB_TIER.side)
+                                    writeCachedJxl(JXL_THUMB_TIER, thumb)
+                                    if (isThumbnail) thumb else preview
+                                } finally {
+                                    Process.setThreadPriority(previousPriority)
+                                }
                             }
                         }
                         return ImageFetchResult(bitmap.asImage(), isSampled = true, dataSource = DataSource.DISK)
@@ -190,7 +205,9 @@ class MediaStoreThumbnailFetcher(
         val file = cacheFile(tier) ?: return null
         if (!file.exists()) return null
         val bitmap = runCatching { BitmapFactory.decodeFile(file.path) }.getOrNull()
-        if (bitmap != null) file.setLastModified(System.currentTimeMillis()) // LRU touch
+        // LRU touch, throttled: no point rewriting the timestamp on every scroll pass.
+        val now = System.currentTimeMillis()
+        if (bitmap != null && now - file.lastModified() > 6 * 60 * 60 * 1000L) file.setLastModified(now)
         return bitmap
     }
 
@@ -242,6 +259,9 @@ class MediaStoreThumbnailFetcher(
             if (data.authority != MediaStore.AUTHORITY) return null
             val width = (options.size.width as? Dimension.Pixels)?.px ?: return null
             val height = (options.size.height as? Dimension.Pixels)?.px ?: return null
+            // Above the cap = an explicit full-quality request (the HD button): let the
+            // normal pipeline decode the original instead of serving the preview cache.
+            if (width > MAX_HANDLED_DIMENSION || height > MAX_HANDLED_DIMENSION) return null
             return MediaStoreThumbnailFetcher(context, android.net.Uri.parse(data.toString()), options, width, height)
         }
     }

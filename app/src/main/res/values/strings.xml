@@ -81,6 +81,7 @@
     <string name="sort_oldest">Oldest first</string>
     <string name="sort_largest">Largest first</string>
     <string name="trash_sort_recent">Recently deleted</string>
+    <string name="cd_decode_hd">Decode in full quality</string>
     <string name="date_today">Today</string>
     <string name="date_yesterday">Yesterday</string>
     <string name="cd_scroll_by_date">Scroll by date</string>

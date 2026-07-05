@@ -55,6 +55,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
 import com.sift.photos.R
 import com.sift.photos.SiftViewModel
 import com.sift.photos.data.MediaFilter
@@ -229,10 +230,14 @@ private fun BinThumb(item: MediaItem, onClick: () -> Unit, onRestore: () -> Unit
             .clickable(onClick = onClick)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest),
     ) {
+        // Pulses until the thumbnail arrives (see LoadingPulse).
+        var thumbLoaded by remember { mutableStateOf(false) }
+        LoadingPulse(visible = !thumbLoaded, modifier = Modifier.matchParentSize())
         AsyncImage(
             model = item.uri,
             contentDescription = item.displayName,
             contentScale = ContentScale.Crop,
+            onState = { state -> thumbLoaded = state is AsyncImagePainter.State.Success },
             modifier = Modifier.fillMaxSize(),
         )
 

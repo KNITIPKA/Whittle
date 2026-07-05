@@ -21,12 +21,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Hd
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -80,6 +82,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
 import coil3.request.ImageRequest
 import coil3.size.Size
 import com.sift.photos.R
@@ -708,6 +711,11 @@ private fun MediaCard(
             // Foreground: the media itself, in its true aspect ratio. ProgressiveImage shows a
             // cached low-res layer instantly and sharpens when the full decode lands — heavy
             // originals (JPEG XL) otherwise leave the card blank for seconds.
+            // JXL full-screen views are served from the capped preview cache, so the HD button
+            // below lets the user pull the true full-resolution decode on demand.
+            var hdRequested by remember { mutableStateOf(false) }
+            var hdLoading by remember { mutableStateOf(false) }
+            var hdDone by remember { mutableStateOf(false) }
             if (playback != null) {
                 // First-frame poster under the player so there's no flash before playback starts.
                 ProgressiveImage(
@@ -720,6 +728,11 @@ private fun MediaCard(
                 ProgressiveImage(
                     item = item,
                     contentDescription = item.displayName,
+                    hd = hdRequested,
+                    onHdState = { state ->
+                        hdLoading = state is AsyncImagePainter.State.Loading
+                        if (state is AsyncImagePainter.State.Success) hdDone = true
+                    },
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
@@ -729,6 +742,35 @@ private fun MediaCard(
                             translationY = contentOffset.y
                         },
                 )
+            }
+
+            // HD button: only on the top card of a JPEG XL photo, hidden once the full decode
+            // is on screen. Tapping starts the full-resolution decode with a spinner in place.
+            val isJxl = item.displayName.endsWith(".jxl", ignoreCase = true)
+            if (isTop && isJxl && !item.isVideo && !hdDone) {
+                Surface(
+                    onClick = { hdRequested = true },
+                    enabled = !hdLoading,
+                    shape = CircleShape,
+                    color = Color.Black.copy(alpha = 0.55f),
+                    contentColor = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 12.dp)
+                        .size(44.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        if (hdLoading) {
+                            CircularProgressIndicator(
+                                color = Color.White,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        } else {
+                            Icon(Icons.Filled.Hd, contentDescription = stringResource(R.string.cd_decode_hd))
+                        }
+                    }
+                }
             }
 
             if (showBackdrop) {

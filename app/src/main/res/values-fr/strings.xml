@@ -42,6 +42,7 @@
     <string name="sort_oldest">Plus anciens d\'abord</string>
     <string name="sort_largest">Plus volumineux d\'abord</string>
     <string name="trash_sort_recent">Supprimés récemment</string>
+    <string name="cd_decode_hd">Décoder en pleine qualité</string>
     <string name="date_today">Aujourd\'hui</string>
     <string name="date_yesterday">Hier</string>
     <string name="cd_scroll_by_date">Faire défiler par date</string>

@@ -101,6 +101,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
 import com.sift.photos.R
 import com.sift.photos.SiftViewModel
 import com.sift.photos.data.Album
@@ -625,10 +626,15 @@ private fun MediaThumb(
                     }
                 )
         ) {
+            // Pulses until the thumbnail arrives, so a pending tile reads as "loading",
+            // not as a broken grey photo (JXL thumbs can take a while on first decode).
+            var thumbLoaded by remember { mutableStateOf(false) }
+            LoadingPulse(visible = !thumbLoaded, modifier = Modifier.matchParentSize())
             AsyncImage(
                 model = item.uri,
                 contentDescription = item.displayName,
                 contentScale = ContentScale.Crop,
+                onState = { state -> thumbLoaded = state is AsyncImagePainter.State.Success },
                 modifier = Modifier.fillMaxSize(),
             )
 
