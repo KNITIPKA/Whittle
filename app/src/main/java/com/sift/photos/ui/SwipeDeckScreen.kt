@@ -1,6 +1,8 @@
 package com.sift.photos.ui
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -21,7 +23,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -54,6 +55,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -107,6 +109,11 @@ private val CardShape = RoundedCornerShape(30.dp)
 
 /** Whether cards draw the blurred "lightbox" backdrop (a deck setting). */
 private val LocalDeckBlur = staticCompositionLocalOf { true }
+
+/** Media ids the user flipped to full-quality HD. Process-wide (not per-card state), so
+ *  closing and reopening a card — or the whole deck — keeps the photo in HD and the button
+ *  green. Tapping the green button removes the id, dropping back to the preview. */
+private val hdEnabledIds = mutableStateMapOf<Long, Boolean>()
 
 /** The deck body's three faces; transitions between them cross-dissolve. */
 private enum class DeckPhase { Loading, Cards, Finished }
@@ -682,8 +689,23 @@ private fun MediaCard(
 ) {
     val playback = if (item.isVideo && isTop) rememberVideoPlaybackState(item.uri, soundEnabled) else null
 
+    // HD state: which photos are in full quality lives process-wide (hdEnabledIds), so the
+    // choice and the green button survive reopening the card. The one-shot pulse + haptic
+    // fire only when a decode the user actually waited for completes.
+    val isJxlStill = isTop && !item.isVideo && item.displayName.endsWith(".jxl", ignoreCase = true)
+    val hdEnabled = hdEnabledIds.containsKey(item.id)
+    var hdLoading by remember(item.id) { mutableStateOf(false) }
+    var hdShown by remember(item.id) { mutableStateOf(false) }
+    var hdRequestedAt by remember(item.id) { mutableStateOf(0L) }
+    val hdPulse = remember { Animatable(1f) }
+    val hdScope = rememberCoroutineScope()
+    val hdHaptics = rememberAppHaptics()
+
     Surface(
-        modifier = modifier,
+        modifier = modifier.graphicsLayer {
+            scaleX = hdPulse.value
+            scaleY = hdPulse.value
+        },
         shape = CardShape,
         shadowElevation = elevation,
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -711,11 +733,6 @@ private fun MediaCard(
             // Foreground: the media itself, in its true aspect ratio. ProgressiveImage shows a
             // cached low-res layer instantly and sharpens when the full decode lands — heavy
             // originals (JPEG XL) otherwise leave the card blank for seconds.
-            // JXL full-screen views are served from the capped preview cache, so the HD button
-            // below lets the user pull the true full-resolution decode on demand.
-            var hdRequested by remember { mutableStateOf(false) }
-            var hdLoading by remember { mutableStateOf(false) }
-            var hdDone by remember { mutableStateOf(false) }
             if (playback != null) {
                 // First-frame poster under the player so there's no flash before playback starts.
                 ProgressiveImage(
@@ -728,10 +745,28 @@ private fun MediaCard(
                 ProgressiveImage(
                     item = item,
                     contentDescription = item.displayName,
-                    hd = hdRequested,
+                    hd = isJxlStill && hdEnabled,
                     onHdState = { state ->
-                        hdLoading = state is AsyncImagePainter.State.Loading
-                        if (state is AsyncImagePainter.State.Success) hdDone = true
+                        when (state) {
+                            is AsyncImagePainter.State.Loading -> hdLoading = true
+                            is AsyncImagePainter.State.Error -> hdLoading = false
+                            is AsyncImagePainter.State.Success -> {
+                                hdLoading = false
+                                if (!hdShown) {
+                                    hdShown = true
+                                    // One soft pulse + a tick when a decode the user actually
+                                    // waited for lands; instant cache hits stay silent.
+                                    if (hdRequestedAt != 0L && System.currentTimeMillis() - hdRequestedAt > 350) {
+                                        hdHaptics.tick()
+                                        hdScope.launch {
+                                            hdPulse.animateTo(1.02f, tween(110))
+                                            hdPulse.animateTo(1f, Motion.expressive())
+                                        }
+                                    }
+                                }
+                            }
+                            else -> Unit
+                        }
                     },
                     modifier = Modifier
                         .fillMaxSize()
@@ -742,35 +777,6 @@ private fun MediaCard(
                             translationY = contentOffset.y
                         },
                 )
-            }
-
-            // HD button: only on the top card of a JPEG XL photo, hidden once the full decode
-            // is on screen. Tapping starts the full-resolution decode with a spinner in place.
-            val isJxl = item.displayName.endsWith(".jxl", ignoreCase = true)
-            if (isTop && isJxl && !item.isVideo && !hdDone) {
-                Surface(
-                    onClick = { hdRequested = true },
-                    enabled = !hdLoading,
-                    shape = CircleShape,
-                    color = Color.Black.copy(alpha = 0.55f),
-                    contentColor = Color.White,
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .padding(end = 12.dp)
-                        .size(44.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        if (hdLoading) {
-                            CircularProgressIndicator(
-                                color = Color.White,
-                                strokeWidth = 2.dp,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        } else {
-                            Icon(Icons.Filled.Hd, contentDescription = stringResource(R.string.cd_decode_hd))
-                        }
-                    }
-                }
             }
 
             if (showBackdrop) {
@@ -822,6 +828,55 @@ private fun MediaCard(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                    }
+                }
+            }
+
+            // HD toggle, always present on a JPEG XL top card: dark chip = preview quality
+            // (tap to decode the original, spinner while it runs), green chip = full quality
+            // on screen (tap to drop back to the preview).
+            if (isJxlStill) {
+                val hdActive = hdEnabled && hdShown
+                val chipColor by animateColorAsState(
+                    targetValue = if (hdActive) KeepGreen else Color.Black.copy(alpha = 0.55f),
+                    animationSpec = tween(Motion.Fast, easing = Motion.Standard),
+                    label = "hdChipColor",
+                )
+                Surface(
+                    onClick = {
+                        if (hdEnabled) {
+                            hdEnabledIds.remove(item.id)
+                            hdShown = false
+                            hdLoading = false
+                        } else {
+                            hdRequestedAt = System.currentTimeMillis()
+                            hdEnabledIds[item.id] = true
+                        }
+                    },
+                    shape = SiftShapeScale.Chip,
+                    color = chipColor,
+                    contentColor = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 14.dp, bottom = 14.dp),
+                ) {
+                    Box(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (hdLoading) {
+                            CircularProgressIndicator(
+                                color = Color.White,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        } else {
+                            Icon(
+                                Icons.Filled.Hd,
+                                contentDescription = stringResource(R.string.cd_decode_hd),
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
                     }
                 }
             }
