@@ -20,18 +20,23 @@ import coil3.size.Dimension
 import com.awxkee.jxlcoder.JxlCoder
 import com.awxkee.jxlcoder.ScaleMode
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.resume
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okio.BufferedSource
 import okio.buffer
 import okio.source
 
 /** Requests at or below this edge length are "thumbnails" (grid cells, covers, the deck's
- *  blurred backdrop); anything larger (full-screen viewers, deck cards) decodes the original. */
+ *  blurred backdrop); anything larger is a full-screen view (deck cards, the bin viewer). */
 private const val MAX_THUMBNAIL_DIMENSION = 640
 
 /** How long the system thumbnail provider gets to answer. Normally it replies in a few ms,
@@ -40,16 +45,28 @@ private const val MAX_THUMBNAIL_DIMENSION = 640
  *  the cap we decode the original ourselves, which is bounded and fast at grid sizes. */
 private const val SYSTEM_THUMBNAIL_TIMEOUT_MS = 400L
 
-/** Longest side of a cached JXL thumbnail — big enough for any grid cell or album cover. */
-private const val JXL_THUMB_SIDE = 512
-private const val JXL_CACHE_DIR = "jxl_thumbs"
-private const val JXL_CACHE_MAX_BYTES = 256L * 1024 * 1024
+/** The two JXL cache tiers: small for grids, big for full-screen (deck cards, viewers).
+ *  1280px covers a 1080p screen with margin; JPEG q80/82 keeps entries in the tens of KB. */
+private class JxlCacheTier(val dirName: String, val side: Int, val maxBytes: Long, val jpegQuality: Int)
 
-/** At most this many JXL originals decode at once (each runs mostly on one core). Three keeps
- *  two permits for visible tiles plus one for the background cache warmer, while leaving CPU
- *  for the UI — letting a whole grid decode at once would just make every tile slower. */
-private val jxlDecodeGate = Semaphore(3)
+private val JXL_THUMB_TIER = JxlCacheTier("jxl_thumbs", 512, 64L * 1024 * 1024, 82)
+private val JXL_PREVIEW_TIER = JxlCacheTier("jxl_previews", 1280, 256L * 1024 * 1024, 80)
+
+/** At most this many JXL originals decode at once (each runs mostly on one core), so a burst
+ *  of grid tiles clears quickly while the UI still has CPU left. */
+private const val JXL_DECODE_PERMITS = 4
+private val jxlDecodeGate = Semaphore(JXL_DECODE_PERMITS)
 private val jxlCacheWrites = AtomicInteger()
+
+/** One lock per media id so the grid, the deck prefetch and the background warmer can never
+ *  decode the same original twice at the same time — the second caller waits and then reads
+ *  the freshly written cache instead. */
+private val jxlInFlight = ConcurrentHashMap<String, Mutex>()
+
+/** True while any JXL decode permit is taken. The background cache warmer polls this and
+ *  yields, so everything the user is actually looking at always decodes first. */
+internal val jxlDecodeBusy: Boolean
+    get() = jxlDecodeGate.availablePermits < JXL_DECODE_PERMITS
 
 // JPEG XL signatures: a bare codestream (FF 0A) or the ISO container header.
 private val JXL_CONTAINER_MAGIC = byteArrayOf(
@@ -57,21 +74,20 @@ private val JXL_CONTAINER_MAGIC = byteArrayOf(
 )
 
 /**
- * Serves grid-sized images through [ContentResolver.loadThumbnail] instead of decoding the
- * original file. MediaProvider keeps a persistent on-device thumbnail cache (the same one the
- * system gallery and photo picker use), so:
- *  - video thumbnails come from that cache instead of re-extracting a frame from the video
- *    file on every load — the single slowest image path in the app;
- *  - photo thumbnails skip the full-resolution decode of large JPEG/HEIC originals;
- *  - the cache survives app restarts, so grids are fast from the first scroll of a session
- *    while the app itself still writes nothing to disk.
+ * Serves MediaStore images faster than the default pipeline:
  *
- * JPEG XL is the exception: the system cannot decode it at all, so JXL grid thumbnails get the
- * same treatment from us — decoded once (scaled, through a small concurrency gate) and kept in
- * an app-private LRU cache, so a JXL-heavy library scrolls as fast as a JPEG one.
+ *  - Grid-sized requests go through [ContentResolver.loadThumbnail], i.e. the system's own
+ *    persistent thumbnail cache (video frames and downscaled photos come back in milliseconds
+ *    instead of being re-decoded from the original on every load), with a hard time budget so
+ *    a busy provider can never starve the grid.
  *
- * Full-size requests (the swipe deck, the bin viewer) never match the size gate and keep the
- * original decode path and its quality.
+ *  - JPEG XL — which nothing system-side can decode, and whose full decode of a converted
+ *    camera photo takes seconds of CPU — is decoded ONCE per photo: a single 1280px decode
+ *    fills both an app-private full-screen preview cache and a 512px grid thumbnail cache.
+ *    Every later view of that photo, at any size, is served instantly from disk. Both tiers
+ *    are LRU-trimmed; the whole cache also remains clearable by the system.
+ *
+ *  - Anything else falls through to the normal stream pipeline unchanged.
  */
 class MediaStoreThumbnailFetcher(
     private val context: Context,
@@ -82,26 +98,60 @@ class MediaStoreThumbnailFetcher(
 ) : Fetcher {
 
     override suspend fun fetch(): FetchResult {
-        // 1) Our own persistent JXL thumbnail cache (fastest path for JXL, ~free for others).
-        readCachedJxlThumb()?.let { cached ->
+        val isThumbnail = maxOf(width, height) <= MAX_THUMBNAIL_DIMENSION
+        val tier = if (isThumbnail) JXL_THUMB_TIER else JXL_PREVIEW_TIER
+        // 1) Our persistent JXL cache (fastest path for JXL, one file-exists check for others).
+        readCachedJxl(tier)?.let { cached ->
             return ImageFetchResult(cached.asImage(), isSampled = true, dataSource = DataSource.DISK)
         }
-        // 2) The system's thumbnail cache, with a hard time budget.
-        loadSystemThumbnailOrNull()?.let { bitmap ->
-            return ImageFetchResult(bitmap.asImage(), isSampled = true, dataSource = DataSource.DISK)
+        // 2) The system's thumbnail cache — for thumbnail-sized requests only.
+        if (isThumbnail) {
+            loadSystemThumbnailOrNull()?.let { bitmap ->
+                return ImageFetchResult(bitmap.asImage(), isSampled = true, dataSource = DataSource.DISK)
+            }
         }
-        // 3) The original file: JXL gets decoded + cached here; everything else (including a
-        //    video whose provider was just busy) streams into the normal decoder pipeline.
+        // 3) The original file: JXL gets decoded once and cached at BOTH sizes; everything
+        //    else streams into the normal decoder pipeline (BitmapFactory, HEIF, video...).
         val stream = context.contentResolver.openInputStream(data)
             ?: error("Unable to open '$data'.")
         val source = stream.source().buffer()
         if (source.isJxl()) {
-            val bytes = source.use { it.readByteArray() }
-            val thumb = jxlDecodeGate.withPermit {
-                JxlCoder.decodeSampled(bytes, JXL_THUMB_SIDE, JXL_THUMB_SIDE, scaleMode = ScaleMode.FIT)
+            try {
+                val id = data.lastPathSegment.orEmpty()
+                val lock = jxlInFlight.computeIfAbsent(id) { Mutex() }
+                try {
+                    lock.withLock {
+                        // Another request may have decoded this photo while we waited.
+                        readCachedJxl(tier)?.let {
+                            return ImageFetchResult(it.asImage(), isSampled = true, dataSource = DataSource.DISK)
+                        }
+                        val bytes = source.readByteArray()
+                        val bitmap = jxlDecodeGate.withPermit {
+                            // Once a slow decode has started, always finish it and write the
+                            // cache — a tile scrolled out of view would otherwise cancel at
+                            // 80% done and pay the full cost again on the way back.
+                            withContext(NonCancellable) {
+                                // The decode cost is per-original (libjxl always processes the
+                                // full frame), so decode once at preview size and derive the
+                                // grid thumbnail from it — one decode fills both tiers.
+                                val preview = JxlCoder.decodeSampled(
+                                    bytes, JXL_PREVIEW_TIER.side, JXL_PREVIEW_TIER.side,
+                                    scaleMode = ScaleMode.FIT,
+                                )
+                                writeCachedJxl(JXL_PREVIEW_TIER, preview)
+                                val thumb = scaleToFit(preview, JXL_THUMB_TIER.side)
+                                writeCachedJxl(JXL_THUMB_TIER, thumb)
+                                if (isThumbnail) thumb else preview
+                            }
+                        }
+                        return ImageFetchResult(bitmap.asImage(), isSampled = true, dataSource = DataSource.DISK)
+                    }
+                } finally {
+                    jxlInFlight.remove(id, lock)
+                }
+            } finally {
+                runCatching { source.close() }
             }
-            writeCachedJxlThumb(thumb)
-            return ImageFetchResult(thumb.asImage(), isSampled = true, dataSource = DataSource.DISK)
         }
         return SourceFetchResult(
             source = ImageSource(source, options.fileSystem),
@@ -129,43 +179,54 @@ class MediaStoreThumbnailFetcher(
             }
         }
 
-    // --- App-private JXL thumbnail cache (keyed by MediaStore id; JPEG-compressed) ---
+    // --- App-private JXL caches (keyed by MediaStore id; JPEG-compressed) ---
 
-    private fun cacheFile(): File? {
+    private fun cacheFile(tier: JxlCacheTier): File? {
         val id = data.lastPathSegment?.takeIf { it.isNotEmpty() } ?: return null
-        return File(File(context.cacheDir, JXL_CACHE_DIR), "$id.jpg")
+        return File(File(context.cacheDir, tier.dirName), "$id.jpg")
     }
 
-    private fun readCachedJxlThumb(): Bitmap? {
-        val file = cacheFile() ?: return null
+    private fun readCachedJxl(tier: JxlCacheTier): Bitmap? {
+        val file = cacheFile(tier) ?: return null
         if (!file.exists()) return null
         val bitmap = runCatching { BitmapFactory.decodeFile(file.path) }.getOrNull()
         if (bitmap != null) file.setLastModified(System.currentTimeMillis()) // LRU touch
         return bitmap
     }
 
-    private fun writeCachedJxlThumb(bitmap: Bitmap) {
-        val file = cacheFile() ?: return
+    private fun writeCachedJxl(tier: JxlCacheTier, bitmap: Bitmap) {
+        val file = cacheFile(tier) ?: return
         runCatching {
             file.parentFile?.mkdirs()
             val tmp = File(file.path + ".tmp")
-            tmp.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 82, it) }
+            tmp.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, tier.jpegQuality, it) }
             tmp.renameTo(file)
-            maybeTrimCache(file.parentFile ?: return)
+            maybeTrimCache(file.parentFile ?: return, tier.maxBytes)
         }
     }
 
-    /** Every 64th write, evict oldest thumbnails until the cache is back under its cap. */
-    private fun maybeTrimCache(dir: File) {
+    /** Every 64th write, evict oldest entries until the tier is back under its cap. */
+    private fun maybeTrimCache(dir: File, maxBytes: Long) {
         if (jxlCacheWrites.incrementAndGet() % 64 != 0) return
         val files = dir.listFiles() ?: return
         var total = files.sumOf { it.length() }
-        if (total <= JXL_CACHE_MAX_BYTES) return
+        if (total <= maxBytes) return
         for (f in files.sortedBy { it.lastModified() }) {
-            if (total <= JXL_CACHE_MAX_BYTES * 3 / 4) break
+            if (total <= maxBytes * 3 / 4) break
             total -= f.length()
             f.delete()
         }
+    }
+
+    private fun scaleToFit(bitmap: Bitmap, side: Int): Bitmap {
+        val scale = minOf(side.toFloat() / bitmap.width, side.toFloat() / bitmap.height, 1f)
+        if (scale >= 1f) return bitmap
+        return Bitmap.createScaledBitmap(
+            bitmap,
+            (bitmap.width * scale).toInt().coerceAtLeast(1),
+            (bitmap.height * scale).toInt().coerceAtLeast(1),
+            true,
+        )
     }
 
     /** Peeks (without consuming) the first bytes for either JPEG XL signature. */
@@ -181,7 +242,6 @@ class MediaStoreThumbnailFetcher(
             if (data.authority != MediaStore.AUTHORITY) return null
             val width = (options.size.width as? Dimension.Pixels)?.px ?: return null
             val height = (options.size.height as? Dimension.Pixels)?.px ?: return null
-            if (width > MAX_THUMBNAIL_DIMENSION || height > MAX_THUMBNAIL_DIMENSION) return null
             return MediaStoreThumbnailFetcher(context, android.net.Uri.parse(data.toString()), options, width, height)
         }
     }

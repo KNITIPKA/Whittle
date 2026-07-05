@@ -705,21 +705,21 @@ private fun MediaCard(
                 Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.52f)))
             }
 
-            // Foreground: the media itself, in its true aspect ratio.
+            // Foreground: the media itself, in its true aspect ratio. ProgressiveImage shows a
+            // cached low-res layer instantly and sharpens when the full decode lands — heavy
+            // originals (JPEG XL) otherwise leave the card blank for seconds.
             if (playback != null) {
-                // First-frame thumbnail under the player so there's no flash before playback starts.
-                AsyncImage(
-                    model = item.uri,
+                // First-frame poster under the player so there's no flash before playback starts.
+                ProgressiveImage(
+                    item = item,
                     contentDescription = null,
-                    contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize(),
                 )
                 VideoSurface(state = playback, modifier = Modifier.fillMaxSize())
             } else {
-                AsyncImage(
-                    model = item.uri,
+                ProgressiveImage(
+                    item = item,
                     contentDescription = item.displayName,
-                    contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {

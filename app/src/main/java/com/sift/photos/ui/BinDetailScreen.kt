@@ -186,10 +186,10 @@ internal fun ZoomableImage(item: MediaItem, isCurrent: Boolean, onScaleChanged: 
                 },
             contentAlignment = Alignment.Center,
         ) {
-            AsyncImage(
-                model = item.uri,
+            // Instant cached preview underneath, full decode sharpening on top (see ProgressiveImage).
+            ProgressiveImage(
+                item = item,
                 contentDescription = item.displayName,
-                contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
@@ -236,11 +236,10 @@ internal fun VideoPage(item: MediaItem, isCurrent: Boolean, soundEnabled: Boolea
                 .padding(bottom = DockContentHeight + if (showCaption) VideoChromeReserve else VideoControlsReserve),
             contentAlignment = Alignment.Center,
         ) {
-            // First-frame thumbnail under the player so there's no flash before playback starts.
-            AsyncImage(
-                model = item.uri,
+            // First-frame poster under the player so there's no flash before playback starts.
+            ProgressiveImage(
+                item = item,
                 contentDescription = item.displayName,
-                contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
             )
             if (playback != null) {

@@ -15,6 +15,7 @@ import com.sift.photos.data.MediaFilter
 import com.sift.photos.data.MediaItem
 import com.sift.photos.data.MediaStoreRepository
 import com.sift.photos.data.SettingsStore
+import com.sift.photos.image.jxlDecodeBusy
 import coil3.SingletonImageLoader
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
@@ -259,14 +260,20 @@ class SiftViewModel(app: Application) : AndroidViewModel(app) {
         jxlWarmJob = viewModelScope.launch(Dispatchers.IO) {
             val app = getApplication<Application>()
             val loader = SingletonImageLoader.get(app)
-            // One at a time (visible tiles keep the other decode permits), newest first —
-            // the same order the user sees when they open a grid.
+            // One at a time, newest first — the same order the user sees when they open a
+            // grid. Requesting the full-screen preview size makes the single decode fill
+            // BOTH cache tiers (grid + viewer). The warmer always yields to decodes the
+            // user triggered by actually looking at something.
             for (item in jxl) {
                 if (!isActive) break
+                while (jxlDecodeBusy) {
+                    delay(400)
+                    if (!isActive) return@launch
+                }
                 loader.execute(
                     ImageRequest.Builder(app)
                         .data(item.uri)
-                        .size(Size(512, 512))
+                        .size(Size(1280, 1280))
                         // Fill the disk cache without churning the in-memory one.
                         .memoryCachePolicy(CachePolicy.DISABLED)
                         .build(),
