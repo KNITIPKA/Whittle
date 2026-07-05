@@ -27,4 +27,9 @@ data class AppSettings(
     val showIndicators: Boolean = true,
     /** True once the first-run onboarding (intro + permission steps) has been completed. */
     val onboardingComplete: Boolean = false,
+    /** JPEG XL support (decoder + caches + background warmer). Off by default: decoding JXL
+     *  is CPU-heavy and can slow the app on large converted libraries. */
+    val jxlEnabled: Boolean = false,
+    /** Total size budget of the on-disk JPEG XL preview caches, in megabytes (100 MB – 10 GB). */
+    val jxlCacheMb: Int = 512,
 )

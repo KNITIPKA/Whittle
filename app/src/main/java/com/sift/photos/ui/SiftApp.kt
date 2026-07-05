@@ -67,6 +67,7 @@ internal sealed interface Route {
     data class TrashDetail(val startId: Long) : Route
     data object Settings : Route
     data object ThemeSettings : Route
+    data object JxlSettings : Route
 }
 
 private fun Route.level(): Int = when (this) {
@@ -76,6 +77,7 @@ private fun Route.level(): Int = when (this) {
     Route.Deck -> 2
     Route.Bin -> 2
     Route.ThemeSettings -> 2
+    Route.JxlSettings -> 2
     is Route.BinDetail -> 3
     is Route.TrashDetail -> 3
 }
@@ -85,6 +87,7 @@ private fun Route.saveKey(): String = when (this) {
     is Route.AlbumDetail -> "album:${album.id}"
     Route.Settings -> "settings"
     Route.ThemeSettings -> "themeSettings"
+    Route.JxlSettings -> "jxlSettings"
     Route.Deck -> "deck"
     Route.Bin -> "bin"
     is Route.BinDetail -> "binDetail"
@@ -334,9 +337,15 @@ private fun NavHost(viewModel: SiftViewModel, favoritesEnabled: Boolean) {
                         viewModel = viewModel,
                         onBack = { pop() },
                         onOpenTheme = { navigate(Route.ThemeSettings) },
+                        onOpenJxl = { navigate(Route.JxlSettings) },
                     )
 
                     Route.ThemeSettings -> ThemeSettingsScreen(
+                        viewModel = viewModel,
+                        onBack = { pop() },
+                    )
+
+                    Route.JxlSettings -> JxlSettingsScreen(
                         viewModel = viewModel,
                         onBack = { pop() },
                     )

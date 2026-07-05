@@ -15,6 +15,7 @@ import com.sift.photos.data.MediaFilter
 import com.sift.photos.data.MediaItem
 import com.sift.photos.data.MediaStoreRepository
 import com.sift.photos.data.SettingsStore
+import com.sift.photos.image.JxlSupport
 import com.sift.photos.image.jxlDecodeBusy
 import coil3.SingletonImageLoader
 import coil3.request.CachePolicy
@@ -254,6 +255,7 @@ class SiftViewModel(app: Application) : AndroidViewModel(app) {
     private var jxlWarmJob: Job? = null
 
     private fun warmJxlThumbnails(media: List<MediaItem>) {
+        if (!_settings.value.jxlEnabled) return
         val jxl = media.filter { it.displayName.endsWith(".jxl", ignoreCase = true) }
         if (jxl.isEmpty()) return
         jxlWarmJob?.cancel()
@@ -944,6 +946,24 @@ class SiftViewModel(app: Application) : AndroidViewModel(app) {
     fun setBlurInDeck(enabled: Boolean) = mutateSettings { it.copy(blurInDeck = enabled) }
     fun setHapticsEnabled(enabled: Boolean) = mutateSettings { it.copy(hapticsEnabled = enabled) }
     fun setShowIndicators(enabled: Boolean) = mutateSettings { it.copy(showIndicators = enabled) }
+
+    /** Master switch for JPEG XL: flips the pipeline's runtime gate and starts/stops the
+     *  background cache warmer to match. */
+    fun setJxlEnabled(enabled: Boolean) {
+        mutateSettings { it.copy(jxlEnabled = enabled) }
+        JxlSupport.enabled = enabled
+        if (enabled) {
+            warmJxlThumbnails(_state.value.allMedia)
+        } else {
+            jxlWarmJob?.cancel()
+        }
+    }
+
+    fun setJxlCacheMb(mb: Int) {
+        val clamped = mb.coerceIn(100, 10240)
+        mutateSettings { it.copy(jxlCacheMb = clamped) }
+        JxlSupport.cacheMaxBytes = clamped * 1024L * 1024L
+    }
 
     fun setMediaFilter(filter: MediaFilter) {
         mutateSettings { it.copy(mediaFilter = filter) }

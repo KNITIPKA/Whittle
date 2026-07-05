@@ -18,6 +18,8 @@ class SettingsStore(context: Context) {
         hapticsEnabled = prefs.getBoolean(KEY_HAPTICS, true),
         showIndicators = prefs.getBoolean(KEY_SHOW_INDICATORS, true),
         onboardingComplete = prefs.getBoolean(KEY_ONBOARDING_DONE, false),
+        jxlEnabled = prefs.getBoolean(KEY_JXL_ENABLED, false),
+        jxlCacheMb = prefs.getInt(KEY_JXL_CACHE_MB, 512),
     )
 
     fun save(settings: AppSettings) {
@@ -32,6 +34,8 @@ class SettingsStore(context: Context) {
             .putBoolean(KEY_HAPTICS, settings.hapticsEnabled)
             .putBoolean(KEY_SHOW_INDICATORS, settings.showIndicators)
             .putBoolean(KEY_ONBOARDING_DONE, settings.onboardingComplete)
+            .putBoolean(KEY_JXL_ENABLED, settings.jxlEnabled)
+            .putInt(KEY_JXL_CACHE_MB, settings.jxlCacheMb)
             .apply()
     }
 
@@ -87,6 +91,8 @@ class SettingsStore(context: Context) {
         const val KEY_HAPTICS = "haptics_enabled"
         const val KEY_SHOW_INDICATORS = "show_indicators"
         const val KEY_ONBOARDING_DONE = "onboarding_complete"
+        const val KEY_JXL_ENABLED = "jxl_enabled"
+        const val KEY_JXL_CACHE_MB = "jxl_cache_mb"
         const val KEY_MARKED = "marked_ids"
         const val KEY_KEPT = "kept_ids"
         const val KEY_FAVORITED = "favorited_ids"

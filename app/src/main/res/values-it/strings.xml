@@ -43,6 +43,14 @@
     <string name="sort_largest">Prima i più grandi</string>
     <string name="trash_sort_recent">Eliminati di recente</string>
     <string name="cd_decode_hd">Decodifica in piena qualità</string>
+    <string name="settings_jxl">JPEG XL</string>
+    <string name="settings_jxl_on">Attivato</string>
+    <string name="settings_jxl_off">Disattivato</string>
+    <string name="jxl_about">JPEG XL (.jxl) è un formato immagine moderno con una compressione molto migliore del JPEG. Android non può decodificarlo nativamente, quindi Whittle include un proprio decoder. La decodifica è pesante: con il supporto attivo, il primo passaggio su una libreria grande può rallentare sensibilmente l\'app mentre vengono preparate le anteprime. Disattivato, i file .jxl appaiono come riquadri vuoti e l\'app va a piena velocità.</string>
+    <string name="jxl_enable_title">Supporto JPEG XL</string>
+    <string name="jxl_enable_sub">Decodifica e mostra le foto .jxl</string>
+    <string name="jxl_cache_title">Cache delle anteprime</string>
+    <string name="jxl_cache_sub">Ogni foto viene decodificata una sola volta e poi servita da questa cache</string>
     <string name="date_today">Oggi</string>
     <string name="date_yesterday">Ieri</string>
     <string name="cd_scroll_by_date">Scorri per data</string>

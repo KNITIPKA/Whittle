@@ -52,11 +52,15 @@ private const val MAX_HANDLED_DIMENSION = 2000
 private const val SYSTEM_THUMBNAIL_TIMEOUT_MS = 400L
 
 /** The two JXL cache tiers: small for grids, big for full-screen (deck cards, viewers).
- *  1280px covers a 1080p screen with margin; JPEG q80/82 keeps entries in the tens of KB. */
-private class JxlCacheTier(val dirName: String, val side: Int, val maxBytes: Long, val jpegQuality: Int)
+ *  1280px covers a 1080p screen with margin; JPEG q80/82 keeps entries in the tens of KB.
+ *  Size budgets come from the user's cache setting via [JxlSupport]. */
+private class JxlCacheTier(val dirName: String, val side: Int, val jpegQuality: Int)
 
-private val JXL_THUMB_TIER = JxlCacheTier("jxl_thumbs", 512, 64L * 1024 * 1024, 82)
-private val JXL_PREVIEW_TIER = JxlCacheTier("jxl_previews", 1280, 256L * 1024 * 1024, 80)
+private val JXL_THUMB_TIER = JxlCacheTier("jxl_thumbs", 512, 82)
+private val JXL_PREVIEW_TIER = JxlCacheTier("jxl_previews", 1280, 80)
+
+private fun tierCap(tier: JxlCacheTier): Long =
+    if (tier === JXL_THUMB_TIER) JxlSupport.thumbCacheBytes else JxlSupport.previewCacheBytes
 
 /** At most this many JXL originals decode at once (each runs mostly on one core), so a burst
  *  of grid tiles clears quickly while the UI still has CPU left. */
@@ -107,8 +111,10 @@ class MediaStoreThumbnailFetcher(
         val isThumbnail = maxOf(width, height) <= MAX_THUMBNAIL_DIMENSION
         val tier = if (isThumbnail) JXL_THUMB_TIER else JXL_PREVIEW_TIER
         // 1) Our persistent JXL cache (fastest path for JXL, one file-exists check for others).
-        readCachedJxl(tier)?.let { cached ->
-            return ImageFetchResult(cached.asImage(), isSampled = true, dataSource = DataSource.DISK)
+        if (JxlSupport.enabled) {
+            readCachedJxl(tier)?.let { cached ->
+                return ImageFetchResult(cached.asImage(), isSampled = true, dataSource = DataSource.DISK)
+            }
         }
         // 2) The system's thumbnail cache — for thumbnail-sized requests only.
         if (isThumbnail) {
@@ -122,6 +128,12 @@ class MediaStoreThumbnailFetcher(
             ?: error("Unable to open '$data'.")
         val source = stream.source().buffer()
         if (source.isJxl()) {
+            // Support switched off: fail fast so the tile settles as an empty placeholder
+            // instead of burning seconds of CPU on a decode the user opted out of.
+            if (!JxlSupport.enabled) {
+                runCatching { source.close() }
+                error("JPEG XL support is disabled in settings.")
+            }
             try {
                 val id = data.lastPathSegment.orEmpty()
                 val lock = jxlInFlight.computeIfAbsent(id) { Mutex() }
@@ -218,7 +230,7 @@ class MediaStoreThumbnailFetcher(
             val tmp = File(file.path + ".tmp")
             tmp.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, tier.jpegQuality, it) }
             tmp.renameTo(file)
-            maybeTrimCache(file.parentFile ?: return, tier.maxBytes)
+            maybeTrimCache(file.parentFile ?: return, tierCap(tier))
         }
     }
 

@@ -237,7 +237,9 @@ private fun BinThumb(item: MediaItem, onClick: () -> Unit, onRestore: () -> Unit
             model = item.uri,
             contentDescription = item.displayName,
             contentScale = ContentScale.Crop,
-            onState = { state -> thumbLoaded = state is AsyncImagePainter.State.Success },
+            onState = { state ->
+                thumbLoaded = state is AsyncImagePainter.State.Success || state is AsyncImagePainter.State.Error
+            },
             modifier = Modifier.fillMaxSize(),
         )
 

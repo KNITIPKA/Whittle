@@ -392,7 +392,9 @@ private fun TrashThumb(
                 model = item.uri,
                 contentDescription = item.displayName,
                 contentScale = ContentScale.Crop,
-                onState = { state -> thumbLoaded = state is AsyncImagePainter.State.Success },
+                onState = { state ->
+                    thumbLoaded = state is AsyncImagePainter.State.Success || state is AsyncImagePainter.State.Error
+                },
                 modifier = Modifier.fillMaxSize(),
             )
             // One combined pill (duration · size) — the two separate corner badges used to

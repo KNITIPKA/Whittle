@@ -110,6 +110,9 @@ private val CardShape = RoundedCornerShape(30.dp)
 /** Whether cards draw the blurred "lightbox" backdrop (a deck setting). */
 private val LocalDeckBlur = staticCompositionLocalOf { true }
 
+/** Whether JPEG XL support is on (the settings switch) — gates the HD button on cards. */
+private val LocalJxlEnabled = staticCompositionLocalOf { false }
+
 /** Media ids the user flipped to full-quality HD. Process-wide (not per-card state), so
  *  closing and reopening a card — or the whole deck — keeps the photo in HD and the button
  *  green. Tapping the green button removes the id, dropping back to the preview. */
@@ -229,7 +232,10 @@ fun SwipeDeckScreen(
                             onBack = onBack,
                         )
                     }
-                    DeckPhase.Cards -> CompositionLocalProvider(LocalDeckBlur provides settings.blurInDeck) {
+                    DeckPhase.Cards -> CompositionLocalProvider(
+                        LocalDeckBlur provides settings.blurInDeck,
+                        LocalJxlEnabled provides settings.jxlEnabled,
+                    ) {
                         CardDeck(
                             media = ui.deck,
                             currentIndex = ui.currentIndex,
@@ -692,7 +698,8 @@ private fun MediaCard(
     // HD state: which photos are in full quality lives process-wide (hdEnabledIds), so the
     // choice and the green button survive reopening the card. The one-shot pulse + haptic
     // fire only when a decode the user actually waited for completes.
-    val isJxlStill = isTop && !item.isVideo && item.displayName.endsWith(".jxl", ignoreCase = true)
+    val isJxlStill = isTop && !item.isVideo && LocalJxlEnabled.current &&
+        item.displayName.endsWith(".jxl", ignoreCase = true)
     val hdEnabled = hdEnabledIds.containsKey(item.id)
     var hdLoading by remember(item.id) { mutableStateOf(false) }
     var hdShown by remember(item.id) { mutableStateOf(false) }

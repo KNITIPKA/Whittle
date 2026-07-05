@@ -634,7 +634,11 @@ private fun MediaThumb(
                 model = item.uri,
                 contentDescription = item.displayName,
                 contentScale = ContentScale.Crop,
-                onState = { state -> thumbLoaded = state is AsyncImagePainter.State.Success },
+                onState = { state ->
+                    // Error also settles the tile (e.g. JXL files while support is off) —
+                    // otherwise it would pulse forever.
+                    thumbLoaded = state is AsyncImagePainter.State.Success || state is AsyncImagePainter.State.Error
+                },
                 modifier = Modifier.fillMaxSize(),
             )
 

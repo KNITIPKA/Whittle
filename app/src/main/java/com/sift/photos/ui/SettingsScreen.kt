@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.Hd
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Star
@@ -72,7 +73,7 @@ private val GroupShape = RoundedCornerShape(24.dp)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(viewModel: SiftViewModel, onBack: () -> Unit, onOpenTheme: () -> Unit) {
+fun SettingsScreen(viewModel: SiftViewModel, onBack: () -> Unit, onOpenTheme: () -> Unit, onOpenJxl: () -> Unit) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val favoritesEnabled by viewModel.favoritesEnabled.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -132,6 +133,15 @@ fun SettingsScreen(viewModel: SiftViewModel, onBack: () -> Unit, onOpenTheme: ()
                         }
                     }
                 }
+                RowDivider()
+                SettingsRow(
+                    icon = Icons.Filled.Hd,
+                    title = stringResource(R.string.settings_jxl),
+                    subtitle = stringResource(
+                        if (settings.jxlEnabled) R.string.settings_jxl_on else R.string.settings_jxl_off,
+                    ),
+                    onClick = onOpenJxl,
+                )
                 RowDivider()
                 ToggleRow(
                     icon = Icons.Filled.Vibration,

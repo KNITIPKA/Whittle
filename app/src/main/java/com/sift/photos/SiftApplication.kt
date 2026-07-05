@@ -9,7 +9,9 @@ import coil3.request.CachePolicy
 import coil3.request.crossfade
 import coil3.util.DebugLogger
 import coil3.video.VideoFrameDecoder
-import com.awxkee.jxlcoder.coil.AnimatedJxlDecoder
+import com.sift.photos.data.SettingsStore
+import com.sift.photos.image.GatedJxlDecoderFactory
+import com.sift.photos.image.JxlSupport
 import com.sift.photos.image.MediaStoreThumbnailFetcher
 import com.sift.photos.image.PlatformImageDecoder
 
@@ -19,6 +21,16 @@ import com.sift.photos.image.PlatformImageDecoder
  * that Coil uses by default.
  */
 class SiftApplication : Application(), SingletonImageLoader.Factory {
+
+    override fun onCreate() {
+        super.onCreate()
+        // Mirror the persisted JPEG XL setting into the image pipeline's runtime switch
+        // before any image request can run.
+        val settings = SettingsStore(this).load()
+        JxlSupport.enabled = settings.jxlEnabled
+        JxlSupport.cacheMaxBytes = settings.jxlCacheMb * 1024L * 1024L
+    }
+
     override fun newImageLoader(context: PlatformContext): ImageLoader =
         ImageLoader.Builder(context)
             .components {
@@ -28,7 +40,8 @@ class SiftApplication : Application(), SingletonImageLoader.Factory {
                 add(MediaStoreThumbnailFetcher.Factory(context))
                 // JPEG XL first: it claims files by their JXL magic bytes (the platform can't
                 // decode them at all). Handles both still and animated JXL, scaled to size.
-                add(AnimatedJxlDecoder.Factory())
+                // Gated: inert while JPEG XL support is switched off in settings.
+                add(GatedJxlDecoderFactory())
                 // Order matters: claim still images (incl. AVIF/HEIF) first, then videos.
                 add(PlatformImageDecoder.Factory())
                 add(VideoFrameDecoder.Factory())
