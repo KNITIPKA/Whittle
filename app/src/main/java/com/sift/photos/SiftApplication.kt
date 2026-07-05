@@ -7,7 +7,9 @@ import coil3.SingletonImageLoader
 import coil3.memory.MemoryCache
 import coil3.request.CachePolicy
 import coil3.request.crossfade
+import coil3.util.DebugLogger
 import coil3.video.VideoFrameDecoder
+import com.awxkee.jxlcoder.coil.AnimatedJxlDecoder
 import com.sift.photos.image.MediaStoreThumbnailFetcher
 import com.sift.photos.image.PlatformImageDecoder
 
@@ -24,6 +26,9 @@ class SiftApplication : Application(), SingletonImageLoader.Factory {
                 // cache (fast, and free of any app-side disk usage); everything below
                 // only sees the full-size requests that fall through.
                 add(MediaStoreThumbnailFetcher.Factory(context))
+                // JPEG XL first: it claims files by their JXL magic bytes (the platform can't
+                // decode them at all). Handles both still and animated JXL, scaled to size.
+                add(AnimatedJxlDecoder.Factory())
                 // Order matters: claim still images (incl. AVIF/HEIF) first, then videos.
                 add(PlatformImageDecoder.Factory())
                 add(VideoFrameDecoder.Factory())
@@ -45,5 +50,7 @@ class SiftApplication : Application(), SingletonImageLoader.Factory {
             // Short crossfade: enough to soften a thumbnail popping in, but quick enough
             // that a fast scroll reads as instant rather than a wall of fades.
             .crossfade(100)
+            // Debug builds log every image request's fetcher/decoder and outcome to logcat.
+            .apply { if (BuildConfig.DEBUG) logger(DebugLogger()) }
             .build()
 }

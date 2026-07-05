@@ -15,7 +15,12 @@ import com.sift.photos.data.MediaFilter
 import com.sift.photos.data.MediaItem
 import com.sift.photos.data.MediaStoreRepository
 import com.sift.photos.data.SettingsStore
+import coil3.SingletonImageLoader
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import coil3.size.Size
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -24,6 +29,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -234,9 +240,39 @@ class SiftViewModel(app: Application) : AndroidViewModel(app) {
                 )
             }
             binRestored = true
+            warmJxlThumbnails(media)
         }
         // Full's home dock shows how much is in the system trash, so keep that list fresh too.
         if (BuildConfig.IS_FULL) loadTrashedItems()
+    }
+
+    // A background sweep that decodes a grid thumbnail for every JPEG XL file once. JXL has no
+    // system thumbnails and decoding a full-size original takes seconds, so without this the
+    // first scroll through a converted library would grind; after the sweep every JXL thumb is
+    // served instantly from the app's persistent cache (already-cached files cost ~nothing).
+    private var jxlWarmJob: Job? = null
+
+    private fun warmJxlThumbnails(media: List<MediaItem>) {
+        val jxl = media.filter { it.displayName.endsWith(".jxl", ignoreCase = true) }
+        if (jxl.isEmpty()) return
+        jxlWarmJob?.cancel()
+        jxlWarmJob = viewModelScope.launch(Dispatchers.IO) {
+            val app = getApplication<Application>()
+            val loader = SingletonImageLoader.get(app)
+            // One at a time (visible tiles keep the other decode permits), newest first —
+            // the same order the user sees when they open a grid.
+            for (item in jxl) {
+                if (!isActive) break
+                loader.execute(
+                    ImageRequest.Builder(app)
+                        .data(item.uri)
+                        .size(Size(512, 512))
+                        // Fill the disk cache without churning the in-memory one.
+                        .memoryCachePolicy(CachePolicy.DISABLED)
+                        .build(),
+                )
+            }
+        }
     }
 
     /** Pull-to-refresh: reload media without the full-screen loading state. */
@@ -274,6 +310,7 @@ class SiftViewModel(app: Application) : AndroidViewModel(app) {
                     favorited = it.favorited.filter { f -> mediaIds.contains(f.id) },
                 )
             }
+            warmJxlThumbnails(media)
             delay(2000)
             _state.update { it.copy(recentlyUpdated = emptySet()) }
         }

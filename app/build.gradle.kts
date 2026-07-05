@@ -114,6 +114,11 @@ dependencies {
 
     implementation(libs.coil.compose)
     implementation(libs.coil.video)
+    // JPEG XL support: Android has no system JXL decoder, so this bundles libjxl and
+    // plugs it into Coil (static + animated JXL, with scaled decoding). The core artifact
+    // is declared too because we call JxlCoder directly for the JXL thumbnail cache.
+    implementation(libs.jxl.coder)
+    implementation(libs.jxl.coder.coil)
 
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.ui)
