@@ -52,7 +52,6 @@ import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.FilterAlt
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Storage
@@ -717,10 +716,11 @@ private fun MediaThumb(
 }
 
 /**
- * The single bottom-left info chip on a grid thumbnail. A video shows its duration (with a play
- * glyph); when [showSize] is on the file size sits on a SECOND line beneath it. Stacking rather
- * than joining them on one line is what keeps "1:38:51" and "3.4 GB" both fully readable on a
- * narrow tile — the old side-by-side pills overlapped, and a single joined pill ran off the edge.
+ * The single bottom-left info chip on a grid thumbnail. A video shows its duration; when
+ * [showSize] is on the file size sits on a SECOND line beneath it. Stacking rather than joining
+ * them on one line keeps "1:38:51" and "3.4 GB" both fully readable on a narrow tile — the old
+ * side-by-side pills overlapped, and a single joined pill ran off the edge. No play glyph: the
+ * m:ss duration format already reads as a video, and the triangle looked clunky.
  */
 @Composable
 internal fun BoxScope.ThumbInfoBadge(item: MediaItem, showSize: Boolean) {
@@ -728,31 +728,28 @@ internal fun BoxScope.ThumbInfoBadge(item: MediaItem, showSize: Boolean) {
     val hasSize = showSize
     if (!hasDuration && !hasSize) return
     // A rounded rectangle when it's two lines; a full pill when it's a single short line.
-    val shape = if (hasDuration && hasSize) RoundedCornerShape(10.dp) else RoundedCornerShape(50)
+    val shape = if (hasDuration && hasSize) RoundedCornerShape(9.dp) else RoundedCornerShape(50)
     Column(
         modifier = Modifier
             .align(Alignment.BottomStart)
             .padding(6.dp)
-            .background(Color.Black.copy(alpha = 0.58f), shape)
-            .padding(horizontal = 7.dp, vertical = 3.dp),
+            .background(Color.Black.copy(alpha = 0.55f), shape)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
     ) {
         if (hasDuration) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
-                Spacer(Modifier.size(3.dp))
-                Text(
-                    text = formatDuration(item.durationMs),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White,
-                    maxLines = 1,
-                )
-            }
+            Text(
+                text = formatDuration(item.durationMs),
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+                maxLines = 1,
+            )
         }
         if (hasSize) {
             Text(
                 text = formatSize(item.sizeBytes),
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = if (hasDuration) 0.85f else 1f),
+                color = Color.White.copy(alpha = if (hasDuration) 0.82f else 1f),
                 maxLines = 1,
             )
         }
