@@ -104,9 +104,16 @@ fun FullTrashScreen(
 
     LaunchedEffect(Unit) { viewModel.loadTrashedItems() }
 
-    // Picking a new sort jumps back to the top, so e.g. "largest first" actually shows the
-    // biggest files rather than leaving you scrolled halfway down the previous order.
-    LaunchedEffect(sort) { gridState.animateScrollToItem(0) }
+    // Picking a new sort lands you INSTANTLY at the top of the new order (no animated crawl),
+    // in the same frame as the reorder — like any stock gallery. Done here in the click path
+    // (not an effect) so merely returning from the full-screen viewer never touches the scroll.
+    val pickSort: (TrashSort) -> Unit = { picked ->
+        if (picked != sort) {
+            viewModel.setTrashSort(picked)
+            gridState.requestScrollToItem(0)
+        }
+        sortMenuOpen = false
+    }
 
     val displayed = remember(items, sort) { sortTrash(items, sort) }
     // The by-date sorts browse like an album: sections with date headers. The other two stay flat.
@@ -184,22 +191,22 @@ fun FullTrashScreen(
                                     text = stringResource(R.string.trash_sort_recent),
                                     icon = Icons.Filled.AutoDelete,
                                     selected = sort == TrashSort.RecentlyDeleted,
-                                ) { viewModel.setTrashSort(TrashSort.RecentlyDeleted); sortMenuOpen = false }
+                                ) { pickSort(TrashSort.RecentlyDeleted) }
                                 AppMenuItem(
                                     text = stringResource(R.string.sort_newest),
                                     icon = Icons.Filled.Update,
                                     selected = sort == TrashSort.NewestFirst,
-                                ) { viewModel.setTrashSort(TrashSort.NewestFirst); sortMenuOpen = false }
+                                ) { pickSort(TrashSort.NewestFirst) }
                                 AppMenuItem(
                                     text = stringResource(R.string.sort_oldest),
                                     icon = Icons.Filled.History,
                                     selected = sort == TrashSort.OldestFirst,
-                                ) { viewModel.setTrashSort(TrashSort.OldestFirst); sortMenuOpen = false }
+                                ) { pickSort(TrashSort.OldestFirst) }
                                 AppMenuItem(
                                     text = stringResource(R.string.sort_largest),
                                     icon = Icons.Filled.Storage,
                                     selected = sort == TrashSort.LargestFirst,
-                                ) { viewModel.setTrashSort(TrashSort.LargestFirst); sortMenuOpen = false }
+                                ) { pickSort(TrashSort.LargestFirst) }
                             }
                         }
                     }
