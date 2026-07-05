@@ -27,7 +27,6 @@ import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -237,29 +236,8 @@ private fun BinThumb(item: MediaItem, onClick: () -> Unit, onRestore: () -> Unit
             modifier = Modifier.fillMaxSize(),
         )
 
-        Row(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(6.dp)
-                .background(Color.Black.copy(alpha = 0.58f), RoundedCornerShape(50))
-                .padding(horizontal = 7.dp, vertical = 3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (item.isVideo) {
-                Icon(
-                    Icons.Filled.PlayArrow,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(13.dp),
-                )
-                Spacer(Modifier.size(3.dp))
-            }
-            Text(
-                text = formatSize(item.sizeBytes),
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White,
-            )
-        }
+        // One combined pill: "▶ duration · size" for videos, just the size for photos.
+        ThumbInfoBadge(item = item, showSize = true)
 
         Surface(
             onClick = onRestore,

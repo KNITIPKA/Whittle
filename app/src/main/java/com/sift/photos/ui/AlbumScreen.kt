@@ -681,33 +681,9 @@ private fun MediaThumb(
                 }
             }
 
-            if (item.isVideo) {
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(6.dp)
-                        .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(50))
-                        .padding(horizontal = 7.dp, vertical = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
-                    Spacer(Modifier.size(3.dp))
-                    Text(formatDuration(item.durationMs), style = MaterialTheme.typography.labelSmall, color = Color.White)
-                }
-            }
-
-            if (showSize) {
-                Text(
-                    text = formatSize(item.sizeBytes),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White,
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(6.dp)
-                        .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(50))
-                        .padding(horizontal = 7.dp, vertical = 3.dp),
-                )
-            }
+            // One combined pill (duration · size) — the two separate corner badges used to
+            // overlap each other on long values like "1:38:51" + "3.4 GB".
+            ThumbInfoBadge(item = item, showSize = showSize)
         }
 
         AnimatedSelectionDot(visible = selectionMode, selected = selected, modifier = Modifier.align(Alignment.TopStart))
@@ -737,6 +713,40 @@ private fun MediaThumb(
             ThumbMenuItem(R.string.dock_trash, Icons.Filled.Delete) { onTrash(); menuOpen = false }
             ThumbMenuItem(R.string.dock_delete, Icons.Filled.DeleteForever) { onDelete(); menuOpen = false }
         }
+    }
+}
+
+/**
+ * The single bottom-left info pill on a grid thumbnail: "▶ 1:38:51 · 3.4 GB" for videos,
+ * just "3.4 GB" for photos. Replaces the old pair of independent badges (size bottom-left,
+ * duration bottom-right) that overlapped each other on long values.
+ */
+@Composable
+internal fun BoxScope.ThumbInfoBadge(item: MediaItem, showSize: Boolean) {
+    val parts = buildList {
+        if (item.isVideo) add(formatDuration(item.durationMs))
+        if (showSize) add(formatSize(item.sizeBytes))
+    }
+    if (parts.isEmpty()) return
+    Row(
+        modifier = Modifier
+            .align(Alignment.BottomStart)
+            .padding(6.dp)
+            .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(50))
+            .padding(horizontal = 7.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (item.isVideo) {
+            Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
+            Spacer(Modifier.size(3.dp))
+        }
+        Text(
+            text = parts.joinToString(" · "),
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
