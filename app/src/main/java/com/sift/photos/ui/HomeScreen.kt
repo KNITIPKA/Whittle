@@ -350,12 +350,16 @@ private fun AllMediaHero(
                 },
             ),
     ) {
-        AsyncImage(
-            model = album.coverUri,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
-        )
+        if (album.coverIsJxl && !LocalJxlEnabled.current) {
+            JxlDisabledStub(showHint = false, modifier = Modifier.fillMaxSize())
+        } else {
+            AsyncImage(
+                model = album.coverUri,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
         Box(
             Modifier
                 .fillMaxSize()
@@ -451,12 +455,16 @@ private fun AlbumCard(
                     },
                 ),
         ) {
-            AsyncImage(
-                model = album.coverUri,
-                contentDescription = album.name,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
+            if (album.coverIsJxl && !LocalJxlEnabled.current) {
+                JxlDisabledStub(showHint = false, modifier = Modifier.fillMaxSize())
+            } else {
+                AsyncImage(
+                    model = album.coverUri,
+                    contentDescription = album.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
             if (marked) Box(Modifier.fillMaxSize().background(DeleteRed.copy(alpha = 0.28f)))
             if (selected) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)))
             // A pin badge marks albums kept at the top; hidden while selecting (the dot takes over).

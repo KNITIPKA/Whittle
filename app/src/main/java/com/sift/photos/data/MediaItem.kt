@@ -27,4 +27,8 @@ data class MediaItem(
     /** For items in the system trash: when they expire (≈ deletion time + 30 days), so
      *  sorting by this descending = most recently deleted first. 0 for live items. */
     val dateExpiresSeconds: Long = 0L,
-)
+) {
+    /** True for JPEG XL files — the one format nothing on the platform can decode, so the app's
+     *  own decoder + caches handle it (and it can be switched off entirely in settings). */
+    val isJxl: Boolean get() = displayName.endsWith(".jxl", ignoreCase = true)
+}

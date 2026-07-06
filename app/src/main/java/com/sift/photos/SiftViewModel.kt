@@ -1005,6 +1005,7 @@ class SiftViewModel(app: Application) : AndroidViewModel(app) {
         val folders = byBucket.map { (id, items) ->
             val name = items.firstNotNullOfOrNull { it.bucketName?.takeIf(String::isNotBlank) }
                 ?: getApplication<Application>().getString(R.string.album_unknown)
+            val cover = items.first()
             Album(
                 id = id,
                 name = name,
@@ -1012,10 +1013,12 @@ class SiftViewModel(app: Application) : AndroidViewModel(app) {
                 photoCount = items.count { !it.isVideo },
                 videoCount = items.count { it.isVideo },
                 sizeBytes = items.sumOf { it.sizeBytes },
-                coverUri = items.first().uri,
+                coverUri = cover.uri,
+                coverIsJxl = cover.isJxl,
                 kind = kindFor(name),
             )
         }
+        val allCover = media.firstOrNull()
         val all = Album(
             id = Album.ALL_ID,
             name = "All media",
@@ -1023,7 +1026,8 @@ class SiftViewModel(app: Application) : AndroidViewModel(app) {
             photoCount = media.count { !it.isVideo },
             videoCount = media.count { it.isVideo },
             sizeBytes = media.sumOf { it.sizeBytes },
-            coverUri = media.firstOrNull()?.uri,
+            coverUri = allCover?.uri,
+            coverIsJxl = allCover?.isJxl == true,
             kind = AlbumKind.All,
         )
         val camera = folders.filter { it.kind == AlbumKind.Camera }

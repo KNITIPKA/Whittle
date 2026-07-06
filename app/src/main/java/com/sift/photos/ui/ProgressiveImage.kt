@@ -34,9 +34,9 @@ import com.sift.photos.data.MediaItem
  *  and the viewers can all short-circuit .jxl files into a stub the moment it's turned off. */
 internal val LocalJxlEnabled = staticCompositionLocalOf { false }
 
-/** True for files the JPEG XL pipeline owns. */
-internal val MediaItem.isJxlFile: Boolean
-    get() = displayName.endsWith(".jxl", ignoreCase = true)
+/** True for files the JPEG XL pipeline owns. Alias of [MediaItem.isJxl], kept so existing
+ *  UI call sites read naturally ("is this a JXL file"). */
+internal val MediaItem.isJxlFile: Boolean get() = isJxl
 
 /**
  * A full-size photo that appears INSTANTLY: a small cached thumbnail (memory cache, the system

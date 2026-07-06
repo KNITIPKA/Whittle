@@ -16,6 +16,9 @@ data class Album(
     val videoCount: Int,
     val sizeBytes: Long,
     val coverUri: Uri?,
+    /** Whether the cover photo is a JPEG XL file, so the home screen can show the ".JXL"
+     *  placeholder (instead of a blank tile) when JXL support is switched off. */
+    val coverIsJxl: Boolean = false,
     val kind: AlbumKind = AlbumKind.Folder,
 ) {
     val isAll: Boolean get() = kind == AlbumKind.All
