@@ -263,9 +263,11 @@ class SiftViewModel(app: Application) : AndroidViewModel(app) {
             val app = getApplication<Application>()
             val loader = SingletonImageLoader.get(app)
             // One at a time, newest first — the same order the user sees when they open a
-            // grid. Requesting the full-screen preview size makes the single decode fill
-            // BOTH cache tiers (grid + viewer). The warmer always yields to decodes the
-            // user triggered by actually looking at something.
+            // grid. Any size above the fetcher's thumbnail threshold routes to the full-photo
+            // decode path, which decodes once at the image's own native resolution (capped)
+            // and derives the grid thumbnail from it — so this single request fills BOTH
+            // cache tiers. The warmer always yields to decodes the user triggered by
+            // actually looking at something.
             for (item in jxl) {
                 if (!isActive) break
                 while (jxlDecodeBusy) {

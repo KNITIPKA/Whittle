@@ -30,9 +30,6 @@ import coil3.size.Size
 import com.sift.photos.R
 import com.sift.photos.data.MediaItem
 
-/** Above the fetcher's preview cap, so this size is decoded from the original at full quality. */
-private const val HD_DECODE_SIDE = 3000
-
 /** Whether JPEG XL support is on (the settings switch). Provided app-wide so grids, the deck
  *  and the viewers can all short-circuit .jxl files into a stub the moment it's turned off. */
 internal val LocalJxlEnabled = staticCompositionLocalOf { false }
@@ -45,16 +42,18 @@ internal val MediaItem.isJxlFile: Boolean
  * A full-size photo that appears INSTANTLY: a small cached thumbnail (memory cache, the system
  * thumbnail store, or the app's JXL cache — all millisecond-fast) renders underneath first,
  * and the full-quality decode fades in over it when ready. For heavy originals — JPEG XL in
- * particular, where a full decode takes seconds — this reads as the photo progressively
- * sharpening instead of a blank card.
+ * particular — this reads as the photo progressively sharpening instead of a blank card.
+ *
+ * JPEG XL photos decode exactly once, at native resolution (see MediaStoreThumbnailFetcher):
+ * the native decoder pays the same cost regardless of the requested size, so there's no
+ * separate "preview" vs "HD" pass to ask for — this one full-size layer already is the best
+ * quality there is. [onFullState] reports its [AsyncImagePainter.State] (e.g. to fire a
+ * one-shot completion pulse/haptic when a real decode, not a cache hit, lands).
  *
  * With JPEG XL support switched off, a .jxl photo renders as a stub with a hint to enable it
  * in Settings — no image request is fired at all.
  *
- * [hd] adds a third layer decoded from the ORIGINAL at up to [HD_DECODE_SIDE]px (bypassing the
- * preview cache) — driven by the deck's HD button; its progress is reported via [onHdState].
- *
- * Apply zoom/pan via [modifier]; all layers live in the same box so they transform together.
+ * Apply zoom/pan via [modifier]; both layers live in the same box so they transform together.
  */
 @Composable
 internal fun ProgressiveImage(
@@ -62,8 +61,7 @@ internal fun ProgressiveImage(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Fit,
-    hd: Boolean = false,
-    onHdState: ((AsyncImagePainter.State) -> Unit)? = null,
+    onFullState: ((AsyncImagePainter.State) -> Unit)? = null,
 ) {
     if (item.isJxlFile && !LocalJxlEnabled.current) {
         JxlDisabledStub(showHint = true, modifier = modifier.fillMaxSize())
@@ -84,20 +82,9 @@ internal fun ProgressiveImage(
             model = item.uri,
             contentDescription = contentDescription,
             contentScale = contentScale,
+            onState = onFullState,
             modifier = Modifier.fillMaxSize(),
         )
-        if (hd) {
-            AsyncImage(
-                model = ImageRequest.Builder(context)
-                    .data(item.uri)
-                    .size(Size(HD_DECODE_SIDE, HD_DECODE_SIDE))
-                    .build(),
-                contentDescription = null,
-                contentScale = contentScale,
-                onState = onHdState,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
     }
 }
 

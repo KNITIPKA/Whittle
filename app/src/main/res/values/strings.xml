@@ -81,7 +81,6 @@
     <string name="sort_oldest">Oldest first</string>
     <string name="sort_largest">Largest first</string>
     <string name="trash_sort_recent">Recently deleted</string>
-    <string name="cd_decode_hd">Decode in full quality</string>
     <string name="settings_jxl">JPEG XL</string>
     <string name="settings_jxl_on">Enabled</string>
     <string name="settings_jxl_off">Disabled</string>

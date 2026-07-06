@@ -54,7 +54,6 @@ import com.sift.photos.data.MediaItem
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -139,20 +138,6 @@ internal fun ZoomableImage(item: MediaItem, isCurrent: Boolean, onScaleChanged: 
     var pan by remember { mutableStateOf(Offset.Zero) }
     var boxSize by remember { mutableStateOf(IntSize.Zero) }
 
-    // A JPEG XL photo starts its full-resolution decode shortly after it becomes the current
-    // page — not gated on the user pinching in — so by the time anyone actually zooms it has
-    // often already sharpened. The short dwell (same constant the deck card uses) means
-    // flicking fast through many pages doesn't queue a decode for every one passed through;
-    // the effect is cancelled the moment the page stops being current.
-    var hdWanted by remember { mutableStateOf(false) }
-    val jxlZoomable = item.isJxlFile && LocalJxlEnabled.current
-    LaunchedEffect(isCurrent, jxlZoomable) {
-        if (isCurrent && jxlZoomable) {
-            delay(HD_AUTO_DWELL_MS)
-            hdWanted = true
-        }
-    }
-
     // Leaving this page resets it, so flicking back always lands on a clean, un-zoomed photo.
     LaunchedEffect(isCurrent) {
         if (!isCurrent) {
@@ -205,7 +190,6 @@ internal fun ZoomableImage(item: MediaItem, isCurrent: Boolean, onScaleChanged: 
             ProgressiveImage(
                 item = item,
                 contentDescription = item.displayName,
-                hd = hdWanted,
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {

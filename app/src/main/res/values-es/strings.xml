@@ -42,7 +42,6 @@
     <string name="sort_oldest">Más antiguos primero</string>
     <string name="sort_largest">Más grandes primero</string>
     <string name="trash_sort_recent">Eliminados recientemente</string>
-    <string name="cd_decode_hd">Decodificar en calidad completa</string>
     <string name="settings_jxl">JPEG XL</string>
     <string name="settings_jxl_on">Activado</string>
     <string name="settings_jxl_off">Desactivado</string>

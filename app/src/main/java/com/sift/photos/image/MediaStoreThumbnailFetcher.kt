@@ -20,6 +20,7 @@ import coil3.request.Options
 import coil3.size.Dimension
 import com.awxkee.jxlcoder.JxlAnimatedImage
 import com.awxkee.jxlcoder.JxlCoder
+import com.awxkee.jxlcoder.PreferredColorConfig
 import com.awxkee.jxlcoder.ScaleMode
 import okio.Buffer
 import java.io.File
@@ -42,27 +43,35 @@ import okio.source
  *  blurred backdrop); anything larger is a full-screen view (deck cards, the bin viewer). */
 private const val MAX_THUMBNAIL_DIMENSION = 640
 
-/** Requests larger than this bypass the fetcher entirely (→ full-quality decode through the
- *  normal pipeline). This is how the deck's HD button asks for the real thing: it requests a
- *  size above the cap, which the preview cache is deliberately not allowed to answer. */
-private const val MAX_HANDLED_DIMENSION = 2000
-
 /** How long the system thumbnail provider gets to answer. Normally it replies in a few ms,
  *  but after bulk restores/deletes MediaProvider can be busy re-generating thumbnails for
  *  many seconds — without this cap every grid tile would sit blank waiting its turn. Past
  *  the cap we decode the original ourselves, which is bounded and fast at grid sizes. */
 private const val SYSTEM_THUMBNAIL_TIMEOUT_MS = 400L
 
-/** The two JXL cache tiers: small for grids, big for full-screen (deck cards, viewers).
- *  1280px covers a 1080p screen with margin; JPEG q80/82 keeps entries in the tens of KB.
- *  Size budgets come from the user's cache setting via [JxlSupport]. */
-private class JxlCacheTier(val dirName: String, val side: Int, val jpegQuality: Int)
+/**
+ * Safety ceiling on the "full" decode's long side, matching [PlatformImageDecoder]'s cap for
+ * HEIF/AVIF. libjxl's "sampled" decode is a misnomer: it ALWAYS decodes the whole codestream
+ * at native resolution first and only downscales afterwards (confirmed straight from
+ * jxl-coder's native source — DecodeJpegXlOneShot runs unconditionally, RescaleImage is a
+ * separate post-pass). So there is no such thing as a "cheap small decode": every decode of a
+ * photo costs the same regardless of the target size. The one real optimization is therefore
+ * to decode EVERY photo EXACTLY ONCE — at up to this cap — and derive every smaller size
+ * (the grid thumbnail) from that single result with ordinary, cheap Bitmap scaling.
+ */
+private const val MAX_JXL_DECODE_DIMENSION = 4096
 
-private val JXL_THUMB_TIER = JxlCacheTier("jxl_thumbs", 512, 82)
-private val JXL_PREVIEW_TIER = JxlCacheTier("jxl_previews", 1280, 80)
+/** The two JXL cache tiers: a small fixed-size grid thumbnail, and the single full decode
+ *  (native resolution, capped) that every full-screen view and every thumbnail is derived
+ *  from. JPEG q80/82 keeps entries compact without visible loss at these display sizes. */
+private class JxlCacheTier(val dirName: String, val jpegQuality: Int)
+
+private val JXL_THUMB_TIER = JxlCacheTier("jxl_thumbs", 82)
+private val JXL_FULL_TIER = JxlCacheTier("jxl_previews", 80)
+private const val JXL_THUMB_SIDE = 512
 
 private fun tierCap(tier: JxlCacheTier): Long =
-    if (tier === JXL_THUMB_TIER) JxlSupport.thumbCacheBytes else JxlSupport.previewCacheBytes
+    if (tier === JXL_THUMB_TIER) JxlSupport.thumbCacheBytes else JxlSupport.fullCacheBytes
 
 /** At most this many JXL originals decode at once. libjxl runs a multi-threaded parallel
  *  runner PER decode (threads scale with image size), so a few concurrent decodes already
@@ -103,11 +112,11 @@ private val JXL_CONTAINER_MAGIC = byteArrayOf(
  *    instead of being re-decoded from the original on every load), with a hard time budget so
  *    a busy provider can never starve the grid.
  *
- *  - JPEG XL — which nothing system-side can decode, and whose full decode of a converted
- *    camera photo takes seconds of CPU — is decoded ONCE per photo: a single 1280px decode
- *    fills both an app-private full-screen preview cache and a 512px grid thumbnail cache.
- *    Every later view of that photo, at any size, is served instantly from disk. Both tiers
- *    are LRU-trimmed; the whole cache also remains clearable by the system.
+ *  - JPEG XL — which nothing system-side can decode — is decoded EXACTLY ONCE per photo, at
+ *    native resolution (capped, see [MAX_JXL_DECODE_DIMENSION]): a full decode costs the same
+ *    no matter what size you ask for, so decoding twice (once small for a preview, again big
+ *    for "HD") would waste the entire second decode. The single result is cached at full size
+ *    for every full-screen view AND scaled down once, cheaply, for the grid thumbnail.
  *
  *  - Anything else falls through to the normal stream pipeline unchanged.
  */
@@ -121,7 +130,7 @@ class MediaStoreThumbnailFetcher(
 
     override suspend fun fetch(): FetchResult {
         val isThumbnail = maxOf(width, height) <= MAX_THUMBNAIL_DIMENSION
-        val tier = if (isThumbnail) JXL_THUMB_TIER else JXL_PREVIEW_TIER
+        val tier = if (isThumbnail) JXL_THUMB_TIER else JXL_FULL_TIER
         // 1) Our persistent JXL cache (fastest path for JXL, one file-exists check for others).
         //    Full-size requests for files marked animated skip it — the decoder plays those.
         if (JxlSupport.enabled && (isThumbnail || !animMarker(data.lastPathSegment.orEmpty()).exists())) {
@@ -153,7 +162,7 @@ class MediaStoreThumbnailFetcher(
                 try {
                     lock.withLock {
                         // Another request may have decoded this photo while we waited.
-                        // (Animated files skip the preview tier — the decoder animates them.)
+                        // (Animated files skip the full tier — the decoder animates them.)
                         if (isThumbnail || !animMarker(id).exists()) {
                             readCachedJxl(tier)?.let {
                                 return ImageFetchResult(it.asImage(), isSampled = true, dataSource = DataSource.DISK)
@@ -163,7 +172,7 @@ class MediaStoreThumbnailFetcher(
                         // Animated JXL: keep a static first-frame thumbnail for grids, but hand
                         // full-size views the raw stream so AnimatedJxlDecoder plays them. The
                         // probe walks the frame table only, and runs at most once per file —
-                        // afterwards either the marker or the preview cache short-circuits it.
+                        // afterwards either the marker or the cache short-circuits it.
                         val frames = if (PROBE_ANIMATION) {
                             runCatching { JxlAnimatedImage(bytes).use { it.numberOfFrames } }.getOrDefault(1)
                         } else {
@@ -189,17 +198,26 @@ class MediaStoreThumbnailFetcher(
                                 val previousPriority = Process.getThreadPriority(Process.myTid())
                                 Process.setThreadPriority(JXL_DECODE_NICE)
                                 try {
-                                    // The decode cost is per-original (libjxl always processes
-                                    // the full frame), so decode once at preview size and derive
-                                    // the grid thumbnail — one decode fills both tiers.
-                                    val preview = JxlCoder.decodeSampled(
-                                        bytes, JXL_PREVIEW_TIER.side, JXL_PREVIEW_TIER.side,
+                                    // getSize is a header-only parse (no pixel decode) — cheap,
+                                    // and it's what lets us cap the ONE real decode below.
+                                    val native = runCatching { JxlCoder.getSize(bytes) }.getOrNull()
+                                    val targetW = (native?.width ?: MAX_JXL_DECODE_DIMENSION)
+                                        .coerceAtMost(MAX_JXL_DECODE_DIMENSION)
+                                    val targetH = (native?.height ?: MAX_JXL_DECODE_DIMENSION)
+                                        .coerceAtMost(MAX_JXL_DECODE_DIMENSION)
+                                    // The one and only decode of this photo's pixels. Explicit
+                                    // RGBA_8888 (not DEFAULT) skips the extra HDR/colour-space
+                                    // detection work the native decoder does when asked to
+                                    // "figure out the best format itself".
+                                    val full = JxlCoder.decodeSampled(
+                                        bytes, targetW, targetH,
+                                        preferredColorConfig = PreferredColorConfig.RGBA_8888,
                                         scaleMode = ScaleMode.FIT,
                                     )
-                                    writeCachedJxl(JXL_PREVIEW_TIER, preview)
-                                    val thumb = scaleToFit(preview, JXL_THUMB_TIER.side)
+                                    writeCachedJxl(JXL_FULL_TIER, full)
+                                    val thumb = scaleToFit(full, JXL_THUMB_SIDE)
                                     writeCachedJxl(JXL_THUMB_TIER, thumb)
-                                    if (isThumbnail) thumb else preview
+                                    if (isThumbnail) thumb else full
                                 } finally {
                                     Process.setThreadPriority(previousPriority)
                                 }
@@ -249,7 +267,7 @@ class MediaStoreThumbnailFetcher(
 
     /** Marker recording that this media id is an ANIMATED JXL (established on first decode). */
     private fun animMarker(id: String): File =
-        File(File(context.cacheDir, JXL_PREVIEW_TIER.dirName), "$id.anim")
+        File(File(context.cacheDir, JXL_FULL_TIER.dirName), "$id.anim")
 
     private fun readCachedJxl(tier: JxlCacheTier): Bitmap? {
         val file = cacheFile(tier) ?: return null
@@ -309,9 +327,6 @@ class MediaStoreThumbnailFetcher(
             if (data.authority != MediaStore.AUTHORITY) return null
             val width = (options.size.width as? Dimension.Pixels)?.px ?: return null
             val height = (options.size.height as? Dimension.Pixels)?.px ?: return null
-            // Above the cap = an explicit full-quality request (the HD button): let the
-            // normal pipeline decode the original instead of serving the preview cache.
-            if (width > MAX_HANDLED_DIMENSION || height > MAX_HANDLED_DIMENSION) return null
             return MediaStoreThumbnailFetcher(context, android.net.Uri.parse(data.toString()), options, width, height)
         }
     }
