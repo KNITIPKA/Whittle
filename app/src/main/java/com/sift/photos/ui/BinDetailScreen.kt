@@ -54,6 +54,7 @@ import com.sift.photos.data.MediaItem
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -138,12 +139,18 @@ internal fun ZoomableImage(item: MediaItem, isCurrent: Boolean, onScaleChanged: 
     var pan by remember { mutableStateOf(Offset.Zero) }
     var boxSize by remember { mutableStateOf(IntSize.Zero) }
 
-    // Zooming a JPEG XL photo automatically pulls the full-resolution decode over the cached
-    // preview, so pinching in sharpens on its own (stays on once triggered for this view).
+    // A JPEG XL photo starts its full-resolution decode shortly after it becomes the current
+    // page — not gated on the user pinching in — so by the time anyone actually zooms it has
+    // often already sharpened. The short dwell (same constant the deck card uses) means
+    // flicking fast through many pages doesn't queue a decode for every one passed through;
+    // the effect is cancelled the moment the page stops being current.
     var hdWanted by remember { mutableStateOf(false) }
     val jxlZoomable = item.isJxlFile && LocalJxlEnabled.current
-    LaunchedEffect(zoom > 1.15f) {
-        if (zoom > 1.15f && jxlZoomable) hdWanted = true
+    LaunchedEffect(isCurrent, jxlZoomable) {
+        if (isCurrent && jxlZoomable) {
+            delay(HD_AUTO_DWELL_MS)
+            hdWanted = true
+        }
     }
 
     // Leaving this page resets it, so flicking back always lands on a clean, un-zoomed photo.
@@ -312,8 +319,8 @@ private val VideoControlsReserve = 76.dp
 
 // Built per call with the current default locale so the date follows the app language.
 private fun captionDateTime(item: MediaItem): String =
-    if (item.dateAddedSeconds > 0) {
-        SimpleDateFormat("d MMMM yyyy  ·  HH:mm", Locale.getDefault()).format(Date(item.dateAddedSeconds * 1000))
+    if (item.dateSeconds > 0) {
+        SimpleDateFormat("d MMMM yyyy  ·  HH:mm", Locale.getDefault()).format(Date(item.dateSeconds * 1000))
     } else {
         item.displayName
     }

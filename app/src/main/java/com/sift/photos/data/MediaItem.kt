@@ -14,7 +14,12 @@ data class MediaItem(
     val displayName: String,
     val bucketId: Long,
     val bucketName: String?,
-    val dateAddedSeconds: Long,
+    /** The photo/video's best-known date, for sorting, grouping and captions. Prefers
+     *  MediaStore's DATE_TAKEN (from EXIF); when that's unavailable — always true for JPEG
+     *  XL, which nothing on the platform can read metadata from — falls back to a date
+     *  parsed from a camera-style filename, and only then to DATE_ADDED (when a file was
+     *  copied onto the device, not when it was actually captured). */
+    val dateSeconds: Long,
     val sizeBytes: Long,
     val isVideo: Boolean,
     /** Video duration in milliseconds; 0 for images. */

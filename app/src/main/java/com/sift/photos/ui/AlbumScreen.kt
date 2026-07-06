@@ -198,7 +198,7 @@ fun AlbumScreen(
         if (grouped.isEmpty()) emptyList()
         else buildList {
             grouped.forEach { (_, groupItems) ->
-                val label = fullDate(groupItems.first().dateAddedSeconds)
+                val label = fullDate(groupItems.first().dateSeconds)
                 add(label)
                 repeat(groupItems.size) { add(label) }
             }
@@ -842,8 +842,8 @@ private fun openWith(context: Context, item: MediaItem) {
 }
 
 internal fun sortMedia(items: List<MediaItem>, order: SortOrder): List<MediaItem> = when (order) {
-    SortOrder.NewestFirst -> items.sortedByDescending { it.dateAddedSeconds }
-    SortOrder.OldestFirst -> items.sortedBy { it.dateAddedSeconds }
+    SortOrder.NewestFirst -> items.sortedByDescending { it.dateSeconds }
+    SortOrder.OldestFirst -> items.sortedBy { it.dateSeconds }
     SortOrder.LargestFirst -> items.sortedByDescending { it.sizeBytes }
 }
 
@@ -883,7 +883,7 @@ internal fun groupByDate(
     val full = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.getDefault())
     val map = LinkedHashMap<LocalDate, MutableList<MediaItem>>()
     for (item in items) {
-        val date = Instant.ofEpochSecond(item.dateAddedSeconds).atZone(zone).toLocalDate()
+        val date = Instant.ofEpochSecond(item.dateSeconds).atZone(zone).toLocalDate()
         map.getOrPut(date) { ArrayList() }.add(item)
     }
     val today = LocalDate.now()

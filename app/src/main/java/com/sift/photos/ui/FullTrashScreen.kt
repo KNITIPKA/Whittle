@@ -415,10 +415,10 @@ private enum class TrashPhase { Loading, Empty, Content }
  *  RecentlyDeleted uses the system expiry stamp (deletion time), falling back to date-added. */
 internal fun sortTrash(items: List<MediaItem>, sort: TrashSort): List<MediaItem> = when (sort) {
     TrashSort.RecentlyDeleted -> items.sortedByDescending {
-        if (it.dateExpiresSeconds > 0) it.dateExpiresSeconds else it.dateAddedSeconds
+        if (it.dateExpiresSeconds > 0) it.dateExpiresSeconds else it.dateSeconds
     }
-    TrashSort.NewestFirst -> items.sortedByDescending { it.dateAddedSeconds }
-    TrashSort.OldestFirst -> items.sortedBy { it.dateAddedSeconds }
+    TrashSort.NewestFirst -> items.sortedByDescending { it.dateSeconds }
+    TrashSort.OldestFirst -> items.sortedBy { it.dateSeconds }
     TrashSort.LargestFirst -> items.sortedByDescending { it.sizeBytes }
 }
 

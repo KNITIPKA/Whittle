@@ -11,6 +11,48 @@ import android.provider.MediaStore
 import android.provider.MediaStore.Files.FileColumns
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+
+/** Camera-style "yyyyMMdd_HHmmss" or "yyyyMMdd-HHmmss" timestamp (IMG_/VID_/PANO_/Screenshot_
+ *  prefixes, "_HDR"/"~2" suffixes, WhatsApp's trailing "-WA0001" — all outside the match). */
+private val FULL_TIMESTAMP_IN_NAME = Regex("""(?<!\d)(\d{4})(\d{2})(\d{2})[_-](\d{2})(\d{2})(\d{2})(?!\d)""")
+
+/** Date-only filename stamp, e.g. WhatsApp's "IMG-20210427-WA0001". */
+private val DATE_ONLY_IN_NAME = Regex("""(?<!\d)(\d{4})(\d{2})(\d{2})(?!\d)""")
+
+/**
+ * Best-effort capture date parsed out of a camera-style filename. Returns null when the name
+ * has no plausible date, so callers fall back to another source (MediaStore's own DATE_ADDED).
+ */
+internal fun parseDateFromFilename(name: String): Long? {
+    val base = name.substringBeforeLast('.')
+    val maxYear = LocalDate.now().year + 1
+    fun plausible(year: Int, month: Int, day: Int) =
+        year in 1995..maxYear && month in 1..12 && day in 1..31
+
+    FULL_TIMESTAMP_IN_NAME.find(base)?.let { m ->
+        val g = m.groupValues
+        val (year, month, day) = Triple(g[1].toInt(), g[2].toInt(), g[3].toInt())
+        if (plausible(year, month, day)) {
+            runCatching {
+                LocalDateTime.of(year, month, day, g[4].toInt(), g[5].toInt(), g[6].toInt())
+                    .atZone(ZoneId.systemDefault()).toEpochSecond()
+            }.getOrNull()?.let { return it }
+        }
+    }
+    DATE_ONLY_IN_NAME.find(base)?.let { m ->
+        val g = m.groupValues
+        val (year, month, day) = Triple(g[1].toInt(), g[2].toInt(), g[3].toInt())
+        if (plausible(year, month, day)) {
+            runCatching {
+                LocalDate.of(year, month, day).atStartOfDay(ZoneId.systemDefault()).toEpochSecond()
+            }.getOrNull()?.let { return it }
+        }
+    }
+    return null
+}
 
 /**
  * Reads images and videos from [MediaStore] and builds deletion requests.
@@ -21,11 +63,15 @@ import kotlinx.coroutines.withContext
  */
 class MediaStoreRepository(private val context: Context) {
 
-    /** The live library: every image/video NOT in the system trash. */
+    /** The live library: every image/video NOT in the system trash, newest first by the
+     *  best-known date (see [MediaItem.dateSeconds] — MediaStore sorts by DATE_ADDED, which
+     *  can be badly wrong for files just copied onto the device, so we re-sort after resolving
+     *  each item's real date). */
     suspend fun loadMedia(): List<MediaItem> = withContext(Dispatchers.IO) {
         context.contentResolver
             .query(collection(), PROJECTION, mediaQueryArgs(MediaStore.MATCH_EXCLUDE), null)
             ?.use { it.toMediaItems() }
+            ?.sortedByDescending { it.dateSeconds }
             ?: emptyList()
     }
 
@@ -63,6 +109,7 @@ class MediaStoreRepository(private val context: Context) {
         val typeCol = getColumnIndexOrThrow(FileColumns.MEDIA_TYPE)
         val durationCol = getColumnIndex(FileColumns.DURATION)
         val expiresCol = getColumnIndex(FileColumns.DATE_EXPIRES)
+        val takenCol = getColumnIndex(FileColumns.DATE_TAKEN)
 
         val items = ArrayList<MediaItem>(count)
         while (moveToNext()) {
@@ -73,13 +120,23 @@ class MediaStoreRepository(private val context: Context) {
             } else {
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI
             }
+            val name = getString(nameCol) ?: ""
+            val dateAdded = getLong(dateCol)
+            // DATE_TAKEN is milliseconds (unlike every other MediaStore date column, which is
+            // seconds). It comes from EXIF via the platform's scanner — never populated for
+            // JPEG XL, since nothing on the platform can read JXL metadata at all.
+            val dateTakenSeconds = if (takenCol >= 0 && !isNull(takenCol)) getLong(takenCol) / 1000 else 0L
+            val resolvedDate = when {
+                dateTakenSeconds > 0 -> dateTakenSeconds
+                else -> parseDateFromFilename(name) ?: dateAdded
+            }
             items += MediaItem(
                 id = id,
                 uri = ContentUris.withAppendedId(baseUri, id),
-                displayName = getString(nameCol) ?: "",
+                displayName = name,
                 bucketId = if (isNull(bucketIdCol)) 0L else getLong(bucketIdCol),
                 bucketName = if (isNull(bucketCol)) null else getString(bucketCol),
-                dateAddedSeconds = getLong(dateCol),
+                dateSeconds = resolvedDate,
                 sizeBytes = getLong(sizeCol),
                 isVideo = isVideo,
                 durationMs = if (durationCol >= 0 && !isNull(durationCol)) getLong(durationCol) else 0L,
@@ -100,6 +157,7 @@ class MediaStoreRepository(private val context: Context) {
             FileColumns.MEDIA_TYPE,
             FileColumns.DURATION,
             FileColumns.DATE_EXPIRES,
+            FileColumns.DATE_TAKEN,
         )
     }
 

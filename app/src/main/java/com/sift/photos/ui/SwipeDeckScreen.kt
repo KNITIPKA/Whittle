@@ -103,6 +103,7 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private val CardShape = RoundedCornerShape(30.dp)
@@ -114,6 +115,13 @@ private val LocalDeckBlur = staticCompositionLocalOf { true }
  *  closing and reopening a card — or the whole deck — keeps the photo in HD and the button
  *  green. Tapping the green button removes the id, dropping back to the preview. */
 private val hdEnabledIds = mutableStateMapOf<Long, Boolean>()
+
+/** How long a JPEG XL photo must stay on screen (top card, or the current viewer page) before
+ *  its full-resolution decode starts automatically. Short enough that anything the user
+ *  actually looks at gets a head start before they could physically begin a pinch; long
+ *  enough that flicking fast through a stack/pager never queues a decode for something only
+ *  glimpsed for a frame. Shared with BinDetailScreen's ZoomableImage. */
+internal const val HD_AUTO_DWELL_MS = 220L
 
 /** The deck body's three faces; transitions between them cross-dissolve. */
 private enum class DeckPhase { Loading, Cards, Finished }
@@ -702,12 +710,16 @@ private fun MediaCard(
     val hdScope = rememberCoroutineScope()
     val hdHaptics = rememberAppHaptics()
 
-    // Pinch-to-zoom automatically pulls the full-resolution decode (same as tapping HD),
-    // so zooming a JPEG XL photo just sharpens on its own — no button press needed.
-    val zoomedIn = contentScale > 1.15f
-    LaunchedEffect(zoomedIn) {
-        if (zoomedIn && isJxlStill && !hdEnabledIds.containsKey(item.id)) {
-            hdRequestedAt = System.currentTimeMillis()
+    // Full resolution starts decoding shortly after this becomes the top card — not gated on
+    // a button press or a pinch — so by the time anyone actually looks closely (or zooms) it
+    // has often already sharpened. The short dwell means a fast flick through many cards
+    // doesn't queue a wasted decode for every single one it passes through; the LaunchedEffect
+    // is cancelled the instant the card stops being top (a new card = a new composable
+    // instance), so only a card the user actually pauses on triggers it. Silent
+    // (hdRequestedAt stays 0): this is opportunistic, not something the user asked for.
+    LaunchedEffect(isJxlStill) {
+        if (isJxlStill && !hdEnabledIds.containsKey(item.id)) {
+            delay(HD_AUTO_DWELL_MS)
             hdEnabledIds[item.id] = true
         }
     }
@@ -950,8 +962,8 @@ private fun LoadingDeck() {
 
 // Built per call with the current default locale so the caption date follows the app language.
 private fun captionTitle(item: MediaItem): String =
-    if (item.dateAddedSeconds > 0) {
-        SimpleDateFormat("d MMMM yyyy", Locale.getDefault()).format(Date(item.dateAddedSeconds * 1000))
+    if (item.dateSeconds > 0) {
+        SimpleDateFormat("d MMMM yyyy", Locale.getDefault()).format(Date(item.dateSeconds * 1000))
     } else {
         item.displayName
     }
