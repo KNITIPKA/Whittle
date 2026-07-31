@@ -13,6 +13,12 @@ import com.sift.photos.image.GatedJxlDecoderFactory
 import com.sift.photos.image.JxlSupport
 import com.sift.photos.image.MediaStoreThumbnailFetcher
 import com.sift.photos.image.PlatformImageDecoder
+import android.os.Build
+import android.os.ProfilingManager
+import android.os.ProfilingResult
+import android.os.ProfilingTrigger
+import java.util.concurrent.Executors
+import java.util.function.Consumer
 
 /**
  * Provides a custom Coil [ImageLoader] that can decode a still frame from videos
@@ -28,6 +34,49 @@ class SiftApplication : Application(), SingletonImageLoader.Factory {
         val settings = SettingsStore(this).load()
         JxlSupport.enabled = settings.jxlEnabled
         JxlSupport.cacheMaxBytes = settings.jxlCacheMb * 1024L * 1024L
+
+        // Register Android 17 profiling triggers if available
+        if (Build.VERSION.SDK_INT >= 37) {
+            registerProfilingTriggers()
+        }
+    }
+
+    private fun registerProfilingTriggers() {
+        if (Build.VERSION.SDK_INT >= 37) {
+            try {
+                val profilingManager = getSystemService(ProfilingManager::class.java) ?: return
+                val executor = Executors.newSingleThreadExecutor()
+
+                val resultCallback = Consumer<ProfilingResult> { result ->
+                    val isSuccess = result.errorCode == ProfilingResult.ERROR_NONE
+                    val filePath = result.resultFilePath
+                    android.util.Log.d(
+                        "SiftProfiling",
+                        "Profiling result received. Success: $isSuccess, Code: ${result.errorCode}, File: $filePath"
+                    )
+                }
+
+                profilingManager.registerForAllProfilingResults(executor, resultCallback)
+
+                val triggers = ArrayList<ProfilingTrigger>()
+                triggers.add(ProfilingTrigger.Builder(ProfilingTrigger.TRIGGER_TYPE_OOM).build())
+                triggers.add(ProfilingTrigger.Builder(ProfilingTrigger.TRIGGER_TYPE_COLD_START).build())
+                
+                if (Build.VERSION.SDK_INT >= 37) {
+                    try {
+                        val cpuKillTriggerType = ProfilingTrigger::class.java.getField("TRIGGER_TYPE_KILL_EXCESSIVE_CPU_USAGE").get(null) as Int
+                        triggers.add(ProfilingTrigger.Builder(cpuKillTriggerType).build())
+                    } catch (e: Exception) {
+                        // Not available
+                    }
+                }
+
+                profilingManager.addProfilingTriggers(triggers)
+                android.util.Log.d("SiftProfiling", "Registered OOM and Cold Start triggers successfully.")
+            } catch (e: Exception) {
+                android.util.Log.e("SiftProfiling", "Failed to register profiling triggers", e)
+            }
+        }
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =
@@ -45,23 +94,49 @@ class SiftApplication : Application(), SingletonImageLoader.Factory {
                 add(PlatformImageDecoder.Factory())
                 add(VideoFrameDecoder.Factory())
             }
-            // Large in-memory cache (like fast gallery apps use): thumbnails are small, so
-            // most of the browsed library stays in RAM — scrolling back is always instant.
+            // Memory cache limit set to 25% of available JVM heap to prevent heavy GC pauses
+            // while maintaining fast in-memory thumbnail and card cache hits.
             .memoryCache {
                 MemoryCache.Builder()
-                    .maxSizePercent(context, 0.65)
+                    .maxSizePercent(context, 0.25)
                     .build()
             }
-            // The on-disk cache is deliberately OFF. Every image here is one of the user's
-            // own local files, so a persistent disk cache would just silently grow the app's
-            // storage with downscaled duplicates of photos that are already on the device
-            // (and are often about to be deleted) — wasteful, and at odds with the app's
-            // "nothing leaves your device" promise. The system thumbnail cache (above) plus
-            // the in-memory cache keep scrolling and the swipe deck instant without it.
+            // NO disk cache. Every image this app loads is a local MediaStore file that is already
+            // sitting on the user's storage, and Coil's disk cache stores the *source bytes* of
+            // anything that falls through to the stream pipeline — so enabling it silently wrote a
+            // second copy of every full-screen photo the user looked at. A session browsing a few
+            // dozen large HEICs could add hundreds of megabytes of pure duplication, which is what
+            // made the app's cache balloon. The only thing worth persisting is JPEG XL, which
+            // nothing on the platform can decode; MediaStoreThumbnailFetcher keeps its own small,
+            // explicitly-capped tiers for that.
             .diskCachePolicy(CachePolicy.DISABLED)
             // No crossfade: images pop in the frame they're ready, which reads as faster
             // than any fade — the same choice the snappiest gallery apps make.
             // Debug builds log every image request's fetcher/decoder and outcome to logcat.
             .apply { if (BuildConfig.DEBUG) logger(DebugLogger()) }
             .build()
+
+    /**
+     * Shed memory under pressure — proportionally, not all at once.
+     *
+     * This used to `clear()` the entire memory cache at TRIM_MEMORY_RUNNING_LOW, which threw away
+     * every decoded thumbnail on screen and forced a full re-decode storm at exactly the moment
+     * the device was already struggling. Halving the cache frees comparable memory without that
+     * cliff; a total clear is reserved for the levels that mean the process is about to be killed
+     * anyway.
+     */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        val cache = SingletonImageLoader.get(this).memoryCache ?: return
+        when {
+            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_COMPLETE -> cache.clear()
+            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ->
+                cache.trimToSize(cache.size / 2)
+        }
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        SingletonImageLoader.get(this).memoryCache?.clear()
+    }
 }

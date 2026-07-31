@@ -11,7 +11,6 @@
     <string name="action_show_sizes">Mostrar tamaños</string>
     <string name="action_hide_sizes">Ocultar tamaños</string>
     <string name="menu_show_sizes">Mostrar tamaños</string>
-    <string name="menu_only_unsorted">Solo sin clasificar</string>
 
     <!-- Onboarding -->
     <string name="onboarding_welcome">Te damos la bienvenida a Whittle</string>
@@ -170,4 +169,47 @@
         <item quantity="one">%d elemento</item>
         <item quantity="other">%d elementos</item>
     </plurals>
+    <string name="jxl_cache_clear_title">Borrar caché</string>
+    <string name="jxl_cache_clear_sub">Eliminar las vistas previas JPEG XL guardadas. Se decodifican de nuevo cuando se necesiten.</string>
+    <string name="cd_hide_sorted">Ocultar las fotos ordenadas</string>
+    <string name="cd_show_sorted">Mostrar las fotos ordenadas</string>
+    <string name="album_remaining_of">Quedan %1$d de %2$d</string>
+    <string name="album_all_sorted">Todo ordenado</string>
+    <string name="action_cancel">Cancelar</string>
+    <string name="confirm_delete_title">¿Eliminar permanentemente?</string>
+    <string name="confirm_delete_message">Estas fotos y vídeos se eliminarán permanentemente. Esta acción no se puede deshacer.</string>
+    <string name="confirm_delete_action">Eliminar</string>
+    <string name="confirm_trash_title">¿Mover a la papelera?</string>
+    <string name="confirm_trash_message">Estas fotos y vídeos se moverán a la papelera del sistema, desde donde podrás restaurarlas durante unos 30 días.</string>
+    <string name="confirm_trash_action">Mover a la papelera</string>
+    <string name="onboarding_continue">Continuar</string>
+    <string name="onboarding_perm_title">Acceso a tus fotos</string>
+    <string name="onboarding_perm_body">Whittle necesita acceder a tus fotos y vídeos para mostrarlos, y para eliminarlos o moverlos a la papelera del sistema, siempre con la confirmación de Android.</string>
+    <string name="onboarding_perm_granted">Acceso concedido</string>
+    <string name="onboarding_manage_title">Favoritos en tu galería</string>
+    <string name="onboarding_manage_body">Desliza hacia arriba para marcar una foto como favorita. Para que además se añada al instante a los favoritos de la galería del teléfono — sin una ventana cada vez — Whittle necesita el permiso más amplio «Gestión de archivos multimedia», que le permite modificar archivos sin preguntar. Es opcional: Whittle funciona sin favoritos.</string>
+    <string name="onboarding_manage_granted">Favoritos activados</string>
+    <string name="onboarding_manage_grant">Conceder permiso</string>
+    <string name="onboarding_manage_skip">Usar sin favoritos</string>
+    <string name="full_onboarding_title">Te damos la bienvenida a Whittle Full</string>
+    <string name="full_onboarding_tagline">Desliza por tu galería: cada gesto actúa al instante.</string>
+    <string name="full_gesture_trash">Desliza a la izquierda → papelera del sistema</string>
+    <string name="full_gesture_skip">Desliza a la derecha → omitir (conservar)</string>
+    <string name="full_onboarding_grant_body">Whittle Full necesita el permiso «Gestión de archivos multimedia» para que los gestos actúen al instante sobre tu galería, sin ventanas de confirmación.</string>
+    <string name="full_get_started">Empezar</string>
+    <string name="full_trash_title">Papelera</string>
+    <string name="full_trash_restore">Restaurar</string>
+    <string name="full_trash_delete">Eliminar definitivamente</string>
+    <string name="full_trash_restore_all">Restaurar todo</string>
+    <string name="full_trash_restore_confirm_title">¿Restaurar todo?</string>
+    <string name="full_trash_restore_confirm_body">Todos los elementos de la papelera volverán a tu galería.</string>
+    <string name="full_trash_restore_n">Restaurar %1$d</string>
+    <string name="full_trash_delete_n">Eliminar %1$d</string>
+    <string name="full_trash_empty">Vaciar la papelera</string>
+    <string name="full_trash_empty_title">La papelera está vacía</string>
+    <string name="full_trash_empty_body">Las fotos que deslizas a la izquierda van a la papelera del sistema. Restáuralas aquí o elimínalas definitivamente.</string>
+    <string name="full_dock_trash">Papelera</string>
+    <string name="settings_favorites">Favoritos de la galería</string>
+    <string name="settings_favorites_on">Activado · deslizar hacia arriba también marca la foto en tu galería</string>
+    <string name="settings_favorites_off">Desactivado · toca para activar (necesita Gestión de archivos multimedia)</string>
 </resources>

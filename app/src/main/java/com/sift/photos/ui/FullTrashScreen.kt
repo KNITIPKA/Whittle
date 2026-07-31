@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,6 +26,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -53,6 +55,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -70,8 +73,14 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import android.graphics.Bitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
+import coil3.request.ImageRequest
+import coil3.request.bitmapConfig
+import coil3.size.Size
 import com.sift.photos.R
 import com.sift.photos.SiftViewModel
 import com.sift.photos.TrashSort
@@ -84,7 +93,7 @@ import com.sift.photos.theme.Motion
  * its Restore / Empty actions to the shared floating dock (which morphs into a Restore | Delete
  * pair). Every action drives the real system trash (silent with MANAGE_MEDIA).
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun FullTrashScreen(
     viewModel: SiftViewModel,
@@ -101,7 +110,12 @@ fun FullTrashScreen(
     var selectedIds by remember { mutableStateOf(emptySet<Long>()) }
     var confirmDelete by remember { mutableStateOf<List<MediaItem>?>(null) }
     var confirmRestore by remember { mutableStateOf(false) }
-    val gridState = rememberLazyGridState()
+    // Pre-compose roughly two screenfuls beyond the viewport in each direction (the default is
+    // about one item), so tiles start loading their thumbnails well before they scroll into view.
+    val cacheWindow = remember { LazyLayoutCacheWindow(ahead = 220.dp, behind = 120.dp) }
+    val gridState = rememberLazyGridState(cacheWindow = cacheWindow)
+    val trashScrolling by remember { derivedStateOf { gridState.isScrollInProgress } }
+    val trashFadeOutSpec = if (trashScrolling) null else remember { spring<Float>() }
 
     LaunchedEffect(Unit) { viewModel.loadTrashedItems() }
 
@@ -137,6 +151,19 @@ fun FullTrashScreen(
         selectedIds.filterTo(HashSet()) { present.contains(it) }
     }
     val selectionActive = selected.isNotEmpty()
+
+    /**
+     * The one place selection changes, reading the CURRENT set at click time.
+     *
+     * Every tile used to build its own `remember(item.id, isSelected, selectionActive) { … }`
+     * lambda that captured the `selected` set — without keying on it. A tile that didn't happen to
+     * recompose therefore kept a stale snapshot, and tapping it wrote that whole old set back:
+     * photos deselected earlier silently reappeared, so selecting one photo looked like it selected
+     * its neighbours too. Reading the state inside the lambda means there is nothing to go stale.
+     */
+    val toggleSelection = remember {
+        { id: Long -> selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id }
+    }
 
     // Feed the floating dock: Restore all / Empty trash, or Restore N / Delete N while selecting.
     val restoreLabel = if (selectionActive) stringResource(R.string.full_trash_restore_n, selected.size) else stringResource(R.string.full_trash_restore_all)
@@ -251,41 +278,57 @@ fun FullTrashScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        val trashThumb: @Composable (MediaItem, Modifier) -> Unit = { item, itemModifier ->
-                            val isSelected = selected.contains(item.id)
-                            TrashThumb(
-                                item = item,
-                                selected = isSelected,
-                                selectionMode = selectionActive,
-                                onClick = {
-                                    if (selectionActive) {
-                                        selectedIds = if (isSelected) selected - item.id else selected + item.id
-                                    } else {
-                                        onOpenItem(item)
-                                    }
-                                },
-                                onLongClick = { selectedIds = if (isSelected) selected - item.id else selected + item.id },
-                                // Restores/deletes glide the remaining tiles into the gaps.
-                                modifier = itemModifier,
-                            )
-                        }
                         if (grouped.isEmpty()) {
-                            items(displayed, key = { it.id }) { item -> trashThumb(item, Modifier.animateItem()) }
+                            items(displayed, key = { it.id }, contentType = { "trash_thumb" }) { item ->
+                                val isSelected = selected.contains(item.id)
+                                val onClick = {
+                                    if (selectionActive) toggleSelection(item.id) else onOpenItem(item)
+                                }
+                                val onLongClick = { toggleSelection(item.id) }
+                                TrashThumb(
+                                    item = item,
+                                    selected = isSelected,
+                                    selectionMode = selectionActive,
+                                    onClick = onClick,
+                                    onLongClick = onLongClick,
+                                    modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = trashFadeOutSpec),
+                                )
+                            }
                         } else {
                             grouped.forEach { (label, groupItems) ->
-                                val allSelected = groupItems.all { selected.contains(it.id) }
-                                item(span = { GridItemSpan(maxLineSpan) }, key = "header_$label") {
+                                val groupKey = "header_${label}_${groupItems.firstOrNull()?.id ?: 0L}"
+                                item(span = { GridItemSpan(maxLineSpan) }, key = groupKey, contentType = "header") {
+                                    val allSelected = remember(groupItems, selected) {
+                                        groupItems.all { selected.contains(it.id) }
+                                    }
                                     DateHeader(
                                         label = label,
                                         allSelected = allSelected,
                                         onToggle = {
+                                            // Reads selectedIds live for the same reason as above.
                                             val ids = groupItems.mapTo(HashSet()) { it.id }
-                                            selectedIds = if (allSelected) selected - ids else selected + ids
+                                            selectedIds =
+                                                if (ids.all { it in selectedIds }) selectedIds - ids
+                                                else selectedIds + ids
                                         },
-                                        modifier = Modifier.animateItem(),
+                                        modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = trashFadeOutSpec),
                                     )
                                 }
-                                items(groupItems, key = { it.id }) { item -> trashThumb(item, Modifier.animateItem()) }
+                                items(groupItems, key = { it.id }, contentType = { "trash_thumb" }) { item ->
+                                    val isSelected = selected.contains(item.id)
+                                    val onClick = {
+                                        if (selectionActive) toggleSelection(item.id) else onOpenItem(item)
+                                    }
+                                    val onLongClick = { toggleSelection(item.id) }
+                                    TrashThumb(
+                                        item = item,
+                                        selected = isSelected,
+                                        selectionMode = selectionActive,
+                                        onClick = onClick,
+                                        onLongClick = onLongClick,
+                                        modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = trashFadeOutSpec),
+                                    )
+                                }
                             }
                         }
                     }
@@ -391,8 +434,18 @@ private fun TrashThumb(
                 // Pulses until the thumbnail arrives (see LoadingPulse).
                 var thumbLoaded by remember { mutableStateOf(false) }
                 LoadingPulse(visible = !thumbLoaded, modifier = Modifier.matchParentSize())
+                val context = LocalContext.current
+                val density = LocalDensity.current.density
+                val thumbPx = remember(density) { (120 * density).toInt().coerceIn(360, 1080) }
+                val request = remember(item.uri, thumbPx) {
+                    ImageRequest.Builder(context)
+                        .data(item.uri)
+                        .size(Size(thumbPx, thumbPx))
+                        .bitmapConfig(Bitmap.Config.RGB_565)
+                        .build()
+                }
                 AsyncImage(
-                    model = item.uri,
+                    model = request,
                     contentDescription = item.displayName,
                     contentScale = ContentScale.Crop,
                     onState = { state ->

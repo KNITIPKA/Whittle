@@ -13,7 +13,7 @@ class SettingsStore(context: Context) {
         darkStyle = prefs.getString(KEY_DARK_STYLE, null).toEnum(DarkStyle.Dim),
         mediaFilter = prefs.getString(KEY_FILTER, null).toEnum(MediaFilter.All),
         sortOrder = prefs.getString(KEY_SORT, null).toEnum(SortOrder.NewestFirst),
-        showSizes = prefs.getBoolean(KEY_SHOW_SIZES, false),
+        showSizes = prefs.getBoolean(KEY_SHOW_SIZES, true),
         blurInDeck = prefs.getBoolean(KEY_BLUR, true),
         hapticsEnabled = prefs.getBoolean(KEY_HAPTICS, true),
         showIndicators = prefs.getBoolean(KEY_SHOW_INDICATORS, true),

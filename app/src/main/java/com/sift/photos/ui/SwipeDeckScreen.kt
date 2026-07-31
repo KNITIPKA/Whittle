@@ -48,6 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -61,15 +62,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import android.graphics.RuntimeShader
+import android.os.Build
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import org.intellij.lang.annotations.Language
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -78,6 +83,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
@@ -104,11 +110,61 @@ import kotlinx.coroutines.launch
 
 private val CardShape = RoundedCornerShape(30.dp)
 
+/** Pixel size requested for the blurred "lightbox" backdrop. It is blurred into an
+ *  indistinguishable wash, so decoding it any larger is wasted work. */
+private const val BackdropSourcePx = 96
+
+/** How many upcoming cards to warm. Photos only — see the prefetch loop. */
+private const val PrefetchAhead = 6
+
 /** Whether cards draw the blurred "lightbox" backdrop (a deck setting). */
 private val LocalDeckBlur = staticCompositionLocalOf { true }
 
 /** The deck body's three faces; transitions between them cross-dissolve. */
 private enum class DeckPhase { Loading, Cards, Finished }
+
+/**
+ * The deck's backdrop: near-black, washed with green/red as you drag sideways and gold as you
+ * drag up.
+ *
+ * Deliberately has NO time uniform. It used to take one, driven by an infinite transition, for a
+ * `sin(t) * 0.01` brightness pulse that is invisible on any real screen — but reading an
+ * animating value inside `drawBehind` meant the whole screen's background was re-rendered every
+ * single frame, forever, even with the deck sitting perfectly still. Combined with the app asking
+ * for the panel's highest refresh rate, that was a full-screen shader pass at 120 Hz competing
+ * with image decoding for the entire time the deck was open. Now it redraws only while a finger
+ * is actually moving a card.
+ */
+@Language("AGSL")
+private const val BACKGROUND_SHADER = """
+    uniform float2 iResolution;
+    uniform float2 iOffset;
+    uniform float iFavorite;
+
+    half4 main(float2 fragCoord) {
+        float2 uv = fragCoord / iResolution.xy;
+
+        // Base background color (near black)
+        half4 color = half4(0.06, 0.06, 0.08, 1.0);
+
+        // Influence of the swipe (Left: Red, Right: Green)
+        float swipeX = iOffset.x / iResolution.x;
+        if (abs(swipeX) > 0.01) {
+            float strength = clamp(abs(swipeX) * 2.0, 0.0, 1.0);
+            half4 target = swipeX > 0.0 ? half4(0.1, 0.25, 0.15, 1.0) : half4(0.25, 0.1, 0.1, 1.0);
+            color = mix(color, target, strength * (1.0 - length(uv - 0.5) * 0.8));
+        }
+
+        // Favorite glow (Top: Gold)
+        if (iFavorite > 0.01) {
+            float dist = length(uv - float2(0.5, 0.0));
+            float strength = clamp(iFavorite * (1.0 - dist * 1.5), 0.0, 1.0);
+            color = mix(color, half4(0.3, 0.25, 0.1, 1.0), strength);
+        }
+
+        return color;
+    }
+"""
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -122,33 +178,41 @@ fun SwipeDeckScreen(
     val ui by viewModel.state.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val appHaptics = rememberAppHaptics()
+    
+    val shader = remember { if (Build.VERSION.SDK_INT >= 33) RuntimeShader(BACKGROUND_SHADER) else null }
 
-    // When the new top card is a restored (undone) card, start it off-screen on the
-    // side it left, so it never flashes at the centre before animating back in.
-    val initialOffset = if (ui.lastUndoDx != 0 || ui.lastUndoDy != 0) {
-        Offset(ui.lastUndoDx * 1600f, ui.lastUndoDy * 1600f)
-    } else {
-        Offset.Zero
-    }
     val controller = rememberCardController(
-        key = ui.currentIndex,
-        initialOffset = initialOffset,
+        // One controller per sorting session — NOT per card. A commit can therefore advance the
+        // deck immediately instead of waiting for the exit animation to finish.
+        sessionKey = ui.activeAlbum?.id,
         onKeep = { viewModel.keepTop() },
         onDelete = { viewModel.markTop() },
         onFavorite = { viewModel.favoriteTop() },
         onUndo = { viewModel.undoImmediate() },
         onFling = { direction ->
-            // One clean haptic the instant a swipe commits: a firm thunk for delete,
-            // a light tick for keep. No second buzz, so it doesn't feel doubled-up.
+            // THE haptic for a horizontal swipe — the only one. A firm thunk for delete, a light
+            // tick for keep, so the two are distinguishable by feel alone without ever overlapping.
             if (direction < 0) appHaptics.heavy() else appHaptics.tick()
         },
-        // Favorite (up) and return (down) get the same crisp tick at the moment of commit,
-        // so every direction feels identical in the hand.
-        onFlingUp = { appHaptics.tick() },
-        onReturn = { appHaptics.tick() },
+        // Favorite (up) gets custom bouncy spark haptics, return (down) gets reverse swell haptics.
+        onFlingUp = { appHaptics.favorite() },
+        onReturn = { appHaptics.undo() },
     )
     controller.canUndo = ui.canUndo
     controller.favoriteEnabled = favoritesEnabled
+
+    // Hand the controller the deck as composition sees it. It resolves the card a commit should
+    // act on from this plus its own count of commits still in flight, so swipes landing faster
+    // than the ViewModel's index can propagate still take consecutive cards.
+    controller.onDeckChanged(ui.deck, ui.currentIndex)
+
+    // When the new top card is a restored (undone) card, place it off-screen on the side it left
+    // — synchronously, in this same composition — so it never flashes at the centre for a frame.
+    // A keyed `remember` fires exactly once per new undo direction.
+    remember(ui.lastUndoDx, ui.lastUndoDy) {
+        controller.armEntry(ui.lastUndoDx, ui.lastUndoDy)
+        true
+    }
 
     // Feed the floating dock (which lives above the navigation animation) the deck's
     // accept/reject actions so its Delete / Keep buttons drive the same card animation.
@@ -158,17 +222,23 @@ fun SwipeDeckScreen(
         deckActions.onAccept = { controller.flingAway(1) }
     }
 
-    // After an undo, animate the restored card back in from the side it left. Keyed on the undo
-    // direction (not just the controller) so the entry animation fires whenever there's a pending
-    // direction, even if a restore lands the deck on the same index and reuses the controller.
-    LaunchedEffect(controller, ui.lastUndoDx, ui.lastUndoDy) {
+    // Animate the armed card back in from the side it left.
+    LaunchedEffect(ui.lastUndoDx, ui.lastUndoDy) {
         if (ui.lastUndoDx != 0 || ui.lastUndoDy != 0) {
-            controller.animateIn()
+            controller.runEntry()
             viewModel.consumeUndoDirection()
         }
     }
 
     Scaffold(
+        modifier = if (shader != null && Build.VERSION.SDK_INT >= 33) {
+            Modifier.drawBehind {
+                shader.setFloatUniform("iResolution", size.width, size.height)
+                shader.setFloatUniform("iOffset", controller.offsetX, controller.offsetY)
+                shader.setFloatUniform("iFavorite", controller.favoriteProgress)
+                drawRect(ShaderBrush(shader))
+            }
+        } else Modifier,
         topBar = {
             DeckTopBar(
                 title = when {
@@ -184,7 +254,10 @@ fun SwipeDeckScreen(
                 remaining = ui.remaining,
                 canUndo = ui.canUndo,
                 undoCount = ui.historyCount,
-                onUndo = { viewModel.undo() },
+                // Same single "reverse swell" the swipe-down return gives, so undoing feels
+                // identical whichever way you ask for it. The button used to be silent while the
+                // gesture buzzed.
+                onUndo = { appHaptics.undo(); viewModel.undo() },
             )
         },
         containerColor = MaterialTheme.colorScheme.background,
@@ -222,6 +295,9 @@ fun SwipeDeckScreen(
                         )
                     }
                     DeckPhase.Cards -> CompositionLocalProvider(LocalDeckBlur provides settings.blurInDeck) {
+                        // One ExoPlayer for the whole deck instead of one built and released per
+                        // video card — see WithSharedExoPlayer.
+                        WithSharedExoPlayer {
                         CardDeck(
                             media = ui.deck,
                             currentIndex = ui.currentIndex,
@@ -234,6 +310,7 @@ fun SwipeDeckScreen(
                                 .fillMaxSize()
                                 .padding(horizontal = 18.dp, vertical = 10.dp),
                         )
+                        }
                     }
                 }
             }
@@ -354,23 +431,33 @@ private fun CardDeck(
     returnDy: Int,
     modifier: Modifier = Modifier,
 ) {
-    val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
-    // Warm up the cards just beyond the visible three: by the time a card becomes visible its
+    // Warm up the cards beyond the visible three: by the time a card becomes visible its
     // full-size image (or video poster frame) is already decoded, so fast consecutive swipes
     // never catch a blank card. Pure cache warming — nothing on screen changes.
+    //
+    // The window used to be just two cards (+3..+4), which a fast thumb outruns instantly. Six
+    // ahead keeps the pipeline full at any realistic sorting speed. JPEG XL is warmed at the
+    // cheap thumbnail size rather than 1280 px: the grid/thumb tier is what makes the card appear
+    // instantly, and paying for a full preview decode on a photo that may never be reached is
+    // exactly what used to saturate the CPU (and the disk cache) during a fast run.
     LaunchedEffect(media, currentIndex, controller.size) {
         val size = controller.size
         if (size.width <= 0 || size.height <= 0) return@LaunchedEffect
         val loader = SingletonImageLoader.get(context)
-        for (i in currentIndex + 3..minOf(currentIndex + 4, media.lastIndex)) {
-            loader.enqueue(
-                ImageRequest.Builder(context)
-                    .data(media[i].uri)
-                    .size(Size(size.width, size.height))
-                    .build(),
-            )
+        for (i in currentIndex + 1..minOf(currentIndex + PrefetchAhead, media.lastIndex)) {
+            val item = media[i]
+            // Photos only. A video's poster frame is extracted with MediaMetadataRetriever, which
+            // on a large file is heavy and holds a hardware decoder; running six of those at once
+            // for cards the user may never reach can wedge the whole device. Videos load their
+            // frame when their card is actually reached.
+            if (item.isVideo) continue
+            val request = ImageRequest.Builder(context)
+                .data(item.uri)
+                .size(if (item.isJxlFile) Size(512, 512) else Size(size.width, size.height))
+                .build()
+            loader.enqueue(request)
         }
     }
 
@@ -396,20 +483,37 @@ private fun CardDeck(
                         controller = controller,
                         soundEnabled = soundEnabled,
                         onToggleSound = onToggleSound,
-                        dragScope = scope,
                     )
                 } else {
                     BackgroundCard(item = item, depth = depth, controller = controller)
                 }
             }
         }
+        // Cards that have already been committed and are only animating off-screen. They sit above
+        // the stack (they were the top card a moment ago) and take no input: the deck advanced the
+        // instant the swipe was decided, so these are purely the exit frame catching up.
+        for (card in controller.flying) {
+            key("fly_${card.item.id}") {
+                FlyingCardView(card = card, controller = controller)
+            }
+        }
         // Live preview of the previous card returning, driven by the downward drag.
+        // Reading controller.downProgress in the draw phase (via graphicsLayer) avoids
+        // recomposing the entire deck on every frame of a drag.
         if (returnPreviewVisible && currentIndex > 0) {
             val prev = media[currentIndex - 1]
             key("return_${prev.id}") {
-                ReturnPreviewCard(item = prev, controller = controller, returnDx = returnDx, returnDy = returnDy)
+                ReturnPreviewCard(
+                    item = prev,
+                    controller = controller,
+                    returnDx = returnDx,
+                    returnDy = returnDy
+                )
             }
-            ReturnIndicator(progressProvider = { controller.downProgress }, modifier = Modifier.align(Alignment.Center))
+            ReturnIndicator(
+                progressProvider = { controller.downProgress },
+                modifier = Modifier.align(Alignment.Center)
+            )
         }
     }
 }
@@ -442,6 +546,55 @@ private fun ReturnIndicator(progressProvider: () -> Float, modifier: Modifier = 
     }
 }
 
+/**
+ * A committed card on its way off-screen. Its colour wash and stamp are frozen at the decision
+ * that sent it away, so the exit still reads as "kept" / "binned" / "favourited" even though the
+ * deck has already moved on to the next photo underneath.
+ */
+@Composable
+private fun FlyingCardView(card: FlyingCard, controller: CardController) {
+    MediaCard(
+        item = card.item,
+        isTop = false,
+        soundEnabled = false,
+        onToggleSound = {},
+        elevation = 6.dp,
+        showBackdrop = true,
+        deckSize = controller.size,
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                val width = if (size.width > 0f) size.width else 1f
+                translationX = card.x
+                translationY = card.y
+                rotationZ = (card.x / width) * 11f
+            },
+    ) {
+        val washColor = when {
+            card.isFavorite -> FavoriteGold
+            card.washDirection > 0 -> KeepGreen
+            else -> DeleteRed
+        }
+        Box(
+            Modifier
+                .matchParentSize()
+                .drawBehind { drawRect(washColor.copy(alpha = 0.30f)) },
+        )
+        if (card.isFavorite) {
+            FavoriteStamp(alphaProvider = { 1f })
+        } else {
+            SwipeStamp(
+                text = stringResource(if (card.washDirection > 0) R.string.stamp_keep else R.string.stamp_delete),
+                icon = if (card.washDirection > 0) Icons.Filled.Check else Icons.Filled.Delete,
+                color = washColor,
+                alphaProvider = { 1f },
+                alignment = if (card.washDirection > 0) Alignment.TopStart else Alignment.TopEnd,
+                rotation = if (card.washDirection > 0) -16f else 16f,
+            )
+        }
+    }
+}
+
 @Composable
 private fun ReturnPreviewCard(item: MediaItem, controller: CardController, returnDx: Int, returnDy: Int) {
     MediaCard(
@@ -451,12 +604,18 @@ private fun ReturnPreviewCard(item: MediaItem, controller: CardController, retur
         onToggleSound = {},
         elevation = 8.dp,
         showBackdrop = true,
+        deckSize = controller.size,
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer {
+                // Read the drag progress here, in the draw phase, so the preview tracks the
+                // finger without recomposing anything.
+                val progress = controller.downProgress
+                alpha = progress.coerceIn(0f, 1f)
+
                 // Start just off-screen in the direction the card left (1.12×, not a big
                 // overshoot) so it glides back to centre rather than whipping in from far away.
-                val inv = 1f - controller.downProgress
+                val inv = 1f - progress
                 val tx = returnDx * size.width * 1.12f * inv
                 translationX = tx
                 translationY = returnDy * size.height * 1.12f * inv
@@ -473,10 +632,22 @@ private fun BackgroundCard(item: MediaItem, depth: Int, controller: CardControll
         soundEnabled = false,
         onToggleSound = {},
         elevation = if (depth == 1) 5.dp else 2.dp,
+        // Still on the next card as well as the top one, so the backdrop is already there mid-swipe
+        // instead of popping in when the card is promoted. That was worth questioning when this
+        // meant a second full-screen 36.dp blur; now that the backdrop decodes 96px and blurs 12.dp
+        // it costs almost nothing, so the smoother transition wins.
         showBackdrop = depth <= 1,
+        deckSize = controller.size,
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer {
+                // Same one-frame rule as the top card: if this photo has already been committed
+                // (two swipes landing inside a single frame), its flying copy is the one to show.
+                if (controller.isCommitted(item.id)) {
+                    alpha = 0f
+                    return@graphicsLayer
+                }
+                alpha = 1f
                 // As the top card is dragged away (sideways OR up), each card behind advances
                 // one slot: it grows to the size/position of the slot in front of it, so the
                 // next card is already in place when the top one leaves — no late "pop".
@@ -499,7 +670,6 @@ private fun TopCard(
     controller: CardController,
     soundEnabled: Boolean,
     onToggleSound: () -> Unit,
-    dragScope: CoroutineScope,
 ) {
     // Suppress swipe stamps while the card animates back in after an undo, or while a
     // sub-threshold drag springs back (so the return bounce never flashes a stamp).
@@ -509,18 +679,26 @@ private fun TopCard(
     val favoriteProgress = { if (controller.isEntering || controller.settling) 0f else controller.favoriteProgress }
     var zoom by remember { mutableFloatStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
-    val grabHaptics = rememberAppHaptics()
 
+    // NOTE: no haptic when the drag begins. A swipe now buzzes exactly once, at the moment the
+    // decision is made — see the commit callbacks in SwipeDeckScreen. Tapping on grab as well
+    // meant every swipe fired three separate effects (grab, threshold crossed, commit), which at
+    // sorting speed ran together into one continuous mush instead of reading as feedback. It also
+    // fired on drags that were never going to commit at all.
     val gestureModifier = if (item.isVideo) {
         Modifier.pointerInput(controller) {
             val velocityTracker = VelocityTracker()
+            // See the image branch below: accumulated travel, not the local pointer position,
+            // because the card itself is translated as it follows the finger.
+            var travel = Offset.Zero
             detectDragGestures(
-                // Light tap the instant you grab the card to start moving it.
-                onDragStart = { velocityTracker.resetTracking(); grabHaptics.tick() },
+                onDragStart = { velocityTracker.resetTracking(); travel = Offset.Zero },
                 onDrag = { change, dragAmount ->
                     change.consume()
-                    velocityTracker.addPosition(change.uptimeMillis, change.position)
-                    dragScope.launch { controller.drag(dragAmount) }
+                    travel += dragAmount
+                    velocityTracker.addPosition(change.uptimeMillis, travel)
+                    // Applied synchronously — no coroutine hop per motion event.
+                    controller.drag(dragAmount)
                 },
                 onDragEnd = {
                     val v = velocityTracker.calculateVelocity()
@@ -534,8 +712,13 @@ private fun TopCard(
         Modifier.pointerInput(controller) {
             awaitEachGesture {
                 val velocityTracker = VelocityTracker()
-                var grabbed = false
                 var zoomCancelledSwipe = false
+                // Velocity has to be measured in a frame that isn't moving. Pointer positions are
+                // reported in the card's LOCAL space, and the card is translated by graphicsLayer
+                // to follow the finger — so during a swipe the local position barely changes and
+                // the measured speed comes out far too low, losing flicks. Accumulating the pan
+                // deltas gives a stable, translation-independent track.
+                var travel = Offset.Zero
                 awaitFirstDown(requireUnconsumed = false)
                 velocityTracker.resetTracking()
                 do {
@@ -565,14 +748,11 @@ private fun TopCard(
                     } else {
                         val panChange = event.calculatePan()
                         if (panChange != Offset.Zero) {
-                            if (!grabbed) {
-                                grabbed = true
-                                grabHaptics.tick() // light tap when the swipe-drag begins
-                            }
-                            dragScope.launch { controller.drag(panChange) }
+                            controller.drag(panChange)
+                            travel += panChange
                         }
                         event.changes.firstOrNull { it.pressed }
-                            ?.let { velocityTracker.addPosition(it.uptimeMillis, it.position) }
+                            ?.let { velocityTracker.addPosition(it.uptimeMillis, travel) }
                         event.changes.forEach { if (it.positionChanged()) it.consume() }
                     }
                 } while (event.changes.any { it.pressed })
@@ -594,18 +774,28 @@ private fun TopCard(
         showBackdrop = true,
         contentScale = zoom,
         contentOffset = pan,
+        deckSize = controller.size,
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer {
-                val o = controller.offset.value
+                // This photo has been committed and is already drawn as a flying card; the deck
+                // just hasn't recomposed to the next one yet. Hide the stale copy for that single
+                // frame so the photo isn't briefly visible in two places at once.
+                if (controller.isCommitted(item.id)) {
+                    alpha = 0f
+                    return@graphicsLayer
+                }
+                alpha = 1f
+                val ox = controller.offsetX
+                val oy = controller.offsetY
                 val width = controller.size.width.takeIf { it > 0 } ?: 1
                 // During a downward "return" (undo) drag, hold the top card still and let the
                 // previous card slide back in over it. If the top card also moved down it would
                 // lurch to its background slot the instant the cards swap — the old "broken" feel.
-                val returnDrag = controller.canUndo && o.y > 0f && o.y > abs(o.x)
-                translationX = if (returnDrag) 0f else o.x
-                translationY = if (returnDrag) 0f else o.y
-                rotationZ = if (returnDrag) 0f else (o.x / width) * 11f
+                val returnDrag = controller.canUndo && oy > 0f && oy > abs(ox)
+                translationX = if (returnDrag) 0f else ox
+                translationY = if (returnDrag) 0f else oy
+                rotationZ = if (returnDrag) 0f else (ox / width) * 11f
             }
             .then(gestureModifier),
     ) {
@@ -666,6 +856,47 @@ private fun BoxScope.FavoriteStamp(alphaProvider: () -> Float) {
     }
 }
 
+/**
+ * The one-shot "the slow decode landed" pulse + haptic for a JPEG XL card. Only ever created for
+ * the top card (see [MediaCard]), so background cards allocate nothing.
+ */
+@Stable
+private class JxlCelebration(
+    val pulse: Animatable<Float, *>,
+    private val shownAt: Long,
+    private val scope: CoroutineScope,
+    private val haptics: AppHaptics,
+) {
+    private var celebrated = false
+
+    fun onState(state: AsyncImagePainter.State) {
+        if (celebrated || state !is AsyncImagePainter.State.Success) return
+        celebrated = true
+        // A cache hit lands almost immediately; only a real decode earns the flourish.
+        if (System.currentTimeMillis() - shownAt <= 350) return
+        // Visual pulse only, no buzz. This fires whenever a slow JPEG XL decode happens to land,
+        // which during fast sorting means unpredictable extra taps mixed into the swipe feedback.
+        scope.launch {
+            pulse.animateTo(1.02f, tween(110))
+            pulse.animateTo(1f, Motion.expressive())
+        }
+    }
+}
+
+@Composable
+private fun rememberJxlCelebration(itemId: Long): JxlCelebration {
+    val scope = rememberCoroutineScope()
+    val haptics = rememberAppHaptics()
+    return remember(itemId) {
+        JxlCelebration(
+            pulse = Animatable(1f),
+            shownAt = System.currentTimeMillis(),
+            scope = scope,
+            haptics = haptics,
+        )
+    }
+}
+
 @Composable
 private fun MediaCard(
     item: MediaItem,
@@ -677,6 +908,7 @@ private fun MediaCard(
     showBackdrop: Boolean = false,
     contentScale: Float = 1f,
     contentOffset: Offset = Offset.Zero,
+    deckSize: IntSize = IntSize.Zero,
     overlay: @Composable BoxScope.() -> Unit = {},
 ) {
     val playback = if (item.isVideo && isTop) rememberVideoPlaybackState(item.uri, soundEnabled) else null
@@ -686,17 +918,31 @@ private fun MediaCard(
     // separate "HD" pass to trigger any more; every full-screen view already IS full quality).
     // This just times how long THIS decode took, so a real decode (not an instant cache hit)
     // gets a satisfying one-shot pulse + haptic when it lands.
+    //
+    // All of it is gated on `isTop`: the two background cards and the fly-away card can never
+    // show a pulse, so allocating them an Animatable, a coroutine scope and a haptics handle was
+    // pure per-card waste on every single swipe.
     val isJxlStill = isTop && !item.isVideo && item.isJxlFile
-    val cardShownAt = remember(item.id) { System.currentTimeMillis() }
-    var celebrated by remember(item.id) { mutableStateOf(false) }
-    val cardPulse = remember(item.id) { Animatable(1f) }
-    val cardScope = rememberCoroutineScope()
-    val cardHaptics = rememberAppHaptics()
+    val celebration = if (isJxlStill) rememberJxlCelebration(item.id) else null
+
+    val cardTargetSize = remember(deckSize, item.isJxlFile) {
+        if (item.isJxlFile) {
+            Size(1280, 1280)
+        } else if (deckSize.width > 0 && deckSize.height > 0) {
+            Size(deckSize.width, deckSize.height)
+        } else {
+            null
+        }
+    }
 
     Surface(
-        modifier = modifier.graphicsLayer {
-            scaleX = cardPulse.value
-            scaleY = cardPulse.value
+        modifier = if (celebration != null) {
+            modifier.graphicsLayer {
+                scaleX = celebration.pulse.value
+                scaleY = celebration.pulse.value
+            }
+        } else {
+            modifier
         },
         shape = CardShape,
         shadowElevation = elevation,
@@ -708,16 +954,26 @@ private fun MediaCard(
             // Rendered on the top + next card so it's already visible mid-swipe.
             // Can be turned off in Theme settings (then letterboxing is the plain card colour).
             if (showBackdrop && LocalDeckBlur.current && !(item.isJxlFile && !LocalJxlEnabled.current)) {
-                AsyncImage(
-                    model = ImageRequest.Builder(LocalContext.current)
+                val context = LocalContext.current
+                // A postage-stamp source, blurred gently, stretched to fill. This used to request
+                // the photo at FULL card size (1280 px for JXL) and then apply a 36.dp blur to it
+                // — a full-screen RenderEffect over a multi-megapixel bitmap, every frame the card
+                // moved. Blurring 96 px and letting the GPU scale it up is visually identical (it's
+                // an out-of-focus wash by definition) for a tiny fraction of the cost, and it no
+                // longer duplicates the foreground's full-size request.
+                val backdropRequest = remember(item.uri) {
+                    ImageRequest.Builder(context)
                         .data(item.uri)
-                        .size(Size(384, 384))
-                        .build(),
+                        .size(Size(BackdropSourcePx, BackdropSourcePx))
+                        .build()
+                }
+                AsyncImage(
+                    model = backdropRequest,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .matchParentSize()
-                        .blur(36.dp),
+                        .blur(12.dp),
                 )
                 Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.52f)))
             }
@@ -730,6 +986,7 @@ private fun MediaCard(
                 ProgressiveImage(
                     item = item,
                     contentDescription = null,
+                    targetSize = cardTargetSize,
                     modifier = Modifier.fillMaxSize(),
                 )
                 VideoSurface(state = playback, modifier = Modifier.fillMaxSize())
@@ -737,21 +994,8 @@ private fun MediaCard(
                 ProgressiveImage(
                     item = item,
                     contentDescription = item.displayName,
-                    onFullState = { state ->
-                        // One soft pulse + a tick the first time a real decode (not an instant
-                        // cache hit) lands, so a slow JPEG XL photo still gets a satisfying
-                        // "it's ready" signal even though there's no button to tap any more.
-                        if (isJxlStill && !celebrated && state is AsyncImagePainter.State.Success) {
-                            celebrated = true
-                            if (System.currentTimeMillis() - cardShownAt > 350) {
-                                cardHaptics.tick()
-                                cardScope.launch {
-                                    cardPulse.animateTo(1.02f, tween(110))
-                                    cardPulse.animateTo(1f, Motion.expressive())
-                                }
-                            }
-                        }
-                    },
+                    targetSize = cardTargetSize,
+                    onFullState = celebration?.let { c -> { state -> c.onState(state) } },
                     modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
@@ -763,23 +1007,23 @@ private fun MediaCard(
                 )
             }
 
-            if (showBackdrop) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .height(if (playback != null) 210.dp else 168.dp)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.66f)),
-                            ),
+            // Bottom gradient overlay: ensures caption text reads clearly over light photos/videos.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.BottomCenter)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.78f)),
                         ),
-                )
+                    ),
+            ) {
+                val titleText = remember(item.dateSeconds, item.displayName) { captionTitle(item) }
+                val secondaryText = remember(item.bucketName, item.sizeBytes) { captionSecondary(item) }
                 Column(
                     modifier = Modifier
-                        .align(Alignment.BottomStart)
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 16.dp),
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
                 ) {
                     if (playback != null) {
                         VideoControls(
@@ -791,7 +1035,7 @@ private fun MediaCard(
                     }
                     Column(Modifier.padding(horizontal = 6.dp)) {
                         Text(
-                            text = captionTitle(item),
+                            text = titleText,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = Color.White,
@@ -799,7 +1043,7 @@ private fun MediaCard(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = captionSecondary(item),
+                            text = secondaryText,
                             style = MaterialTheme.typography.bodyMedium,
                             color = Color.White.copy(alpha = 0.82f),
                             maxLines = 1,
@@ -872,10 +1116,14 @@ private fun LoadingDeck() {
     }
 }
 
-// Built per call with the current default locale so the caption date follows the app language.
+private val captionDateFormat = ThreadLocal.withInitial {
+    SimpleDateFormat("d MMMM yyyy", Locale.getDefault())
+}
+
 private fun captionTitle(item: MediaItem): String =
     if (item.dateSeconds > 0) {
-        SimpleDateFormat("d MMMM yyyy", Locale.getDefault()).format(Date(item.dateSeconds * 1000))
+        val formatter = captionDateFormat.get() ?: SimpleDateFormat("d MMMM yyyy", Locale.getDefault())
+        formatter.format(Date(item.dateSeconds * 1000L))
     } else {
         item.displayName
     }

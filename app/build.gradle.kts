@@ -3,19 +3,23 @@ plugins {
     // No Kotlin Android plugin needed: AGP 9 ships built-in Kotlin support.
     // The Compose Compiler plugin is still required once Compose is enabled.
     alias(libs.plugins.compose.compiler)
+    // Bakes the generated baseline profile (see the :baselineprofile module) into the APK, so ART
+    // AOT-compiles the hot Compose/lazy-grid/Coil paths at install time instead of JIT-ing them
+    // during the user's first scrolls.
+    alias(libs.plugins.baselineprofile)
 }
 
 android {
     namespace = "com.sift.photos"
-    compileSdk = 36
-    buildToolsVersion = "36.1.0"
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.sift.photos"
         minSdk = 33
-        targetSdk = 36
+        targetSdk = 37
         versionCode = 3
         versionName = "1.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {
             // The only native code is androidx.graphics.path's tiny .so. Ship it for
@@ -95,6 +99,12 @@ android {
         compose = true
         buildConfig = true
     }
+
+    testOptions {
+        unitTests {
+            isReturnDefaultValues = true
+        }
+    }
 }
 
 dependencies {
@@ -124,4 +134,13 @@ dependencies {
     implementation(libs.androidx.media3.ui)
 
     debugImplementation(libs.androidx.ui.tooling)
+    testImplementation("junit:junit:4.13.2")
+
+    baselineProfile(project(":baselineprofile"))
+
+    // On-device diagnostics: some image behaviour (PNG inflate cost, MediaProvider
+    // thumbnail latency) can only be measured against real files on real hardware.
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test:rules:1.7.0")
 }

@@ -11,7 +11,6 @@
     <string name="action_show_sizes">Mostrar tamanhos</string>
     <string name="action_hide_sizes">Ocultar tamanhos</string>
     <string name="menu_show_sizes">Mostrar tamanhos</string>
-    <string name="menu_only_unsorted">Apenas não classificados</string>
 
     <!-- Onboarding -->
     <string name="onboarding_welcome">Boas-vindas ao Whittle</string>
@@ -170,4 +169,47 @@
         <item quantity="one">%d item</item>
         <item quantity="other">%d itens</item>
     </plurals>
+    <string name="jxl_cache_clear_title">Limpar cache</string>
+    <string name="jxl_cache_clear_sub">Eliminar as pré-visualizações JPEG XL guardadas. São descodificadas novamente quando necessário.</string>
+    <string name="cd_hide_sorted">Ocultar as fotos triadas</string>
+    <string name="cd_show_sorted">Mostrar as fotos triadas</string>
+    <string name="album_remaining_of">Faltam %1$d de %2$d</string>
+    <string name="album_all_sorted">Tudo triado</string>
+    <string name="action_cancel">Cancelar</string>
+    <string name="confirm_delete_title">Eliminar permanentemente?</string>
+    <string name="confirm_delete_message">Estas fotos e vídeos serão eliminados permanentemente. Esta ação não pode ser anulada.</string>
+    <string name="confirm_delete_action">Eliminar</string>
+    <string name="confirm_trash_title">Mover para a reciclagem?</string>
+    <string name="confirm_trash_message">Estas fotos e vídeos vão para a reciclagem do sistema, de onde pode restaurá-los durante cerca de 30 dias.</string>
+    <string name="confirm_trash_action">Mover para a reciclagem</string>
+    <string name="onboarding_continue">Continuar</string>
+    <string name="onboarding_perm_title">Acesso às suas fotos</string>
+    <string name="onboarding_perm_body">O Whittle precisa de aceder às suas fotos e vídeos para os mostrar — e para os eliminar ou mover para a reciclagem do sistema, sempre com a confirmação do próprio Android.</string>
+    <string name="onboarding_perm_granted">Acesso concedido</string>
+    <string name="onboarding_manage_title">Favoritos na sua galeria</string>
+    <string name="onboarding_manage_body">Deslize para cima para marcar uma foto como favorita. Para que seja também adicionada de imediato aos favoritos da galeria do telemóvel — sem uma janela de cada vez — o Whittle precisa da permissão mais ampla «Gestão de multimédia», que lhe permite alterar ficheiros sem perguntar. É opcional: o Whittle funciona sem favoritos.</string>
+    <string name="onboarding_manage_granted">Favoritos ativados</string>
+    <string name="onboarding_manage_grant">Conceder permissão</string>
+    <string name="onboarding_manage_skip">Usar sem favoritos</string>
+    <string name="full_onboarding_title">Bem-vindo ao Whittle Full</string>
+    <string name="full_onboarding_tagline">Percorra a sua galeria — cada deslize atua de imediato.</string>
+    <string name="full_gesture_trash">Deslizar para a esquerda → reciclagem do sistema</string>
+    <string name="full_gesture_skip">Deslizar para a direita → ignorar (manter)</string>
+    <string name="full_onboarding_grant_body">O Whittle Full precisa da permissão «Gestão de multimédia» para que os deslizes atuem de imediato na sua galeria, sem janelas de confirmação.</string>
+    <string name="full_get_started">Começar</string>
+    <string name="full_trash_title">Reciclagem</string>
+    <string name="full_trash_restore">Restaurar</string>
+    <string name="full_trash_delete">Eliminar definitivamente</string>
+    <string name="full_trash_restore_all">Restaurar tudo</string>
+    <string name="full_trash_restore_confirm_title">Restaurar tudo?</string>
+    <string name="full_trash_restore_confirm_body">Todos os itens da reciclagem voltarão para a sua galeria.</string>
+    <string name="full_trash_restore_n">Restaurar %1$d</string>
+    <string name="full_trash_delete_n">Eliminar %1$d</string>
+    <string name="full_trash_empty">Esvaziar a reciclagem</string>
+    <string name="full_trash_empty_title">A reciclagem está vazia</string>
+    <string name="full_trash_empty_body">As fotos que desliza para a esquerda vão para a reciclagem do sistema. Restaure-as aqui ou elimine-as definitivamente.</string>
+    <string name="full_dock_trash">Reciclagem</string>
+    <string name="settings_favorites">Favoritos da galeria</string>
+    <string name="settings_favorites_on">Ligado · deslizar para cima também marca a foto na sua galeria</string>
+    <string name="settings_favorites_off">Desligado · toque para ativar (precisa de Gestão de multimédia)</string>
 </resources>

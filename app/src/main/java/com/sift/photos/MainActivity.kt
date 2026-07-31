@@ -1,7 +1,12 @@
 package com.sift.photos
 
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.Display
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -25,7 +30,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import android.util.Log
 import com.sift.photos.theme.SiftTheme
+import com.sift.photos.ui.Route
 import com.sift.photos.ui.LocalHapticsEnabled
 import com.sift.photos.ui.SiftApp
 import com.sift.photos.ui.WhittleSplash
@@ -48,7 +55,9 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()   // system splash until the first Compose frame (no white flash)
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        setHdrModeEnabled(false)
         requestHighRefreshRate()
+
         setContent {
             val viewModel: SiftViewModel = viewModel()
             val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -120,10 +129,39 @@ class MainActivity : ComponentActivity() {
      * rest but keeps swipes and scrolling buttery when content is animating. Some OEMs
      * otherwise cap apps at 60 Hz unless they opt in like this.
      */
+    fun setHdrModeEnabled(enabled: Boolean) {
+        if (Build.VERSION.SDK_INT >= 35) {
+            if (enabled) {
+                window.setColorMode(ActivityInfo.COLOR_MODE_HDR)
+                window.setDesiredHdrHeadroom(0.0f)
+            } else {
+                window.setColorMode(ActivityInfo.COLOR_MODE_DEFAULT)
+                window.setDesiredHdrHeadroom(1.0f)
+            }
+        }
+    }
+
     private fun requestHighRefreshRate() {
+        if (Build.VERSION.SDK_INT >= 36) {
+            val display = display
+            if (display != null && display.hasArrSupport()) {
+                // Use reflection for STRATEGY_NORMAL if not resolved
+                val strategyNormal = try {
+                    Display::class.java.getField("STRATEGY_NORMAL").get(null) as Int
+                } catch (e: Exception) {
+                    0 // Fallback
+                }
+                val suggested = display.getSuggestedFrameRate(strategyNormal)
+                if (suggested > 0f) {
+                    window.attributes = window.attributes.apply { preferredRefreshRate = suggested }
+                    return
+                }
+            }
+        }
         val highest = display?.supportedModes?.maxOfOrNull { it.refreshRate } ?: return
         if (highest > 0f) {
             window.attributes = window.attributes.apply { preferredRefreshRate = highest }
         }
     }
+
 }

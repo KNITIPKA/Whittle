@@ -22,3 +22,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "Sift"
 include(":app")
+include(":baselineprofile")

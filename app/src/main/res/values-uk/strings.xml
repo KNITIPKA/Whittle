@@ -11,7 +11,6 @@
     <string name="action_show_sizes">Показати розміри</string>
     <string name="action_hide_sizes">Сховати розміри</string>
     <string name="menu_show_sizes">Показувати розмір</string>
-    <string name="menu_only_unsorted">Тільки невідсортовані</string>
 
     <!-- Onboarding -->
     <string name="onboarding_welcome">Ласкаво просимо до Whittle</string>
@@ -176,4 +175,47 @@
         <item quantity="many">%d елементів</item>
         <item quantity="other">%d елемента</item>
     </plurals>
+    <string name="jxl_cache_clear_title">Очистити кеш</string>
+    <string name="jxl_cache_clear_sub">Видалити збережені перегляди JPEG XL. Вони декодуються знову за потреби.</string>
+    <string name="cd_hide_sorted">Приховати відсортовані</string>
+    <string name="cd_show_sorted">Показати відсортовані</string>
+    <string name="album_remaining_of">%1$d з %2$d лишилось</string>
+    <string name="album_all_sorted">Все розібрано</string>
+    <string name="action_cancel">Скасувати</string>
+    <string name="confirm_delete_title">Видалити назавжди?</string>
+    <string name="confirm_delete_message">Ці фото та відео буде видалено назавжди. Це не можна скасувати.</string>
+    <string name="confirm_delete_action">Видалити</string>
+    <string name="confirm_trash_title">Перемістити в кошик?</string>
+    <string name="confirm_trash_message">Ці фото та відео буде переміщено до системного кошика, звідки їх можна відновити протягом приблизно 30 днів.</string>
+    <string name="confirm_trash_action">У кошик</string>
+    <string name="onboarding_continue">Продовжити</string>
+    <string name="onboarding_perm_title">Доступ до фото</string>
+    <string name="onboarding_perm_body">Whittle потрібен доступ до ваших фото та відео, щоб показувати їх — а також видаляти або переміщати до системного кошика, завжди з підтвердженням від Android.</string>
+    <string name="onboarding_perm_granted">Доступ надано</string>
+    <string name="onboarding_manage_title">Обране у вашій галереї</string>
+    <string name="onboarding_manage_body">Проведіть угору, щоб позначити фото як обране. Щоб воно одразу додавалося й до обраного в галереї телефона — без запиту щоразу — Whittle потрібен ширший дозвіл «Керування медіа», який дозволяє змінювати медіа без підтвердження. Це необовʼязково: Whittle працює й без обраного.</string>
+    <string name="onboarding_manage_granted">Обране увімкнено</string>
+    <string name="onboarding_manage_grant">Надати дозвіл</string>
+    <string name="onboarding_manage_skip">Без обраного</string>
+    <string name="full_onboarding_title">Ласкаво просимо до Whittle Full</string>
+    <string name="full_onboarding_tagline">Гортайте галерею — кожен свайп діє одразу.</string>
+    <string name="full_gesture_trash">Свайп ліворуч → системний кошик</string>
+    <string name="full_gesture_skip">Свайп праворуч → пропустити (залишити)</string>
+    <string name="full_onboarding_grant_body">Whittle Full потрібен дозвіл «Керування медіа», щоб свайпи діяли на галерею одразу, без вікон підтвердження.</string>
+    <string name="full_get_started">Почати</string>
+    <string name="full_trash_title">Кошик</string>
+    <string name="full_trash_restore">Відновити</string>
+    <string name="full_trash_delete">Видалити назавжди</string>
+    <string name="full_trash_restore_all">Відновити все</string>
+    <string name="full_trash_restore_confirm_title">Відновити все?</string>
+    <string name="full_trash_restore_confirm_body">Усі елементи з кошика повернуться до вашої галереї.</string>
+    <string name="full_trash_restore_n">Відновити %1$d</string>
+    <string name="full_trash_delete_n">Видалити %1$d</string>
+    <string name="full_trash_empty">Очистити кошик</string>
+    <string name="full_trash_empty_title">Кошик порожній</string>
+    <string name="full_trash_empty_body">Фото, які ви гортаєте ліворуч, потрапляють до системного кошика. Відновіть їх тут або видаліть назавжди.</string>
+    <string name="full_dock_trash">Кошик</string>
+    <string name="settings_favorites">Обране в галереї</string>
+    <string name="settings_favorites_on">Увімкнено · свайп угору також додає фото в обране галереї</string>
+    <string name="settings_favorites_off">Вимкнено · натисніть, щоб увімкнути (потрібне «Керування медіа»)</string>
 </resources>

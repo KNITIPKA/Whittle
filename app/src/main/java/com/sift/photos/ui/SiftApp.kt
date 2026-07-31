@@ -9,6 +9,9 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
+import kotlinx.coroutines.CancellationException
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -48,16 +51,19 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityOptionsCompat
 import androidx.core.content.ContextCompat
 import com.sift.photos.theme.Motion
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.sift.photos.BuildConfig
+import com.sift.photos.MainActivity
 import com.sift.photos.ConfirmRequest
 import com.sift.photos.R
 import com.sift.photos.SiftViewModel
 import com.sift.photos.data.Album
+import com.sift.photos.data.MediaItem
 
 internal sealed interface Route {
     data object Home : Route
@@ -114,14 +120,28 @@ fun SiftApp(viewModel: SiftViewModel = viewModel()) {
 
     LaunchedEffect(Unit) {
         viewModel.mediaOps.collect { sender ->
-            opLauncher.launch(IntentSenderRequest.Builder(sender).build())
+            opLauncher.launch(
+                IntentSenderRequest.Builder(sender)
+                    // The request needs write access to the media it is about to trash/favourite.
+                    .setFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION, 0)
+                    .build(),
+                // Launch MediaProvider's activity BEHIND ours. With MANAGE_MEDIA granted it needs
+                // no input from the user, but it still starts a real activity — and in front, that
+                // is the "moving item to trash" panel that used to cover the deck mid-sort. Behind
+                // the task it does its work invisibly. (Same approach ReFra takes.)
+                ActivityOptionsCompat.makeTaskLaunchBehind(),
+            )
         }
     }
 
     LifecycleResumeEffect(Unit) {
         hasMediaAccess = context.hasMediaAccess()
         viewModel.refreshFavoritesEnabled()
-        onPauseOrDispose { }
+        onPauseOrDispose {
+            // Going to the background: send any batched trash/favourite requests now rather than
+            // risking the process being killed with them still queued.
+            viewModel.flushPendingMediaOps()
+        }
     }
 
     // Show the first-run wizard until onboarding is done; also fall back to it if media access
@@ -206,19 +226,44 @@ private fun NavHost(viewModel: SiftViewModel, favoritesEnabled: Boolean) {
         }
     }
 
+    // With the eye closed the user has said they only want to see what is still undecided, so a
+    // sorting session started from the dock covers exactly that — the same set the grid shows and
+    // the same set the album counters now report.
+    fun sortableMedia(album: Album): List<MediaItem> =
+        if (settings.showIndicators) viewModel.mediaForAlbum(album) else viewModel.unsortedMediaForAlbum(album)
+
     fun startSortingAll() {
         val all = viewModel.allAlbum() ?: return
-        viewModel.startSession(all, viewModel.mediaForAlbum(all))
+        viewModel.startSession(all, sortableMedia(all))
         navigate(Route.Deck)
     }
     fun startSortingAlbum(album: Album) {
-        viewModel.startSession(album, sortMedia(viewModel.mediaForAlbum(album), settings.sortOrder))
+        viewModel.startSession(album, sortMedia(sortableMedia(album), settings.sortOrder))
         navigate(Route.Deck)
     }
 
-    BackHandler(enabled = backStack.size > 1) { pop() }
+    val backProgress = remember { androidx.compose.animation.core.Animatable(0f) }
+
+    PredictiveBackHandler(enabled = backStack.size > 1) { backEvent ->
+        try {
+            backEvent.collect { event ->
+                backProgress.snapTo(event.progress)
+            }
+            pop()
+        } catch (e: CancellationException) {
+            // gesture cancelled
+        } finally {
+            backProgress.animateTo(0f, tween(Motion.Fast))
+        }
+    }
 
     val current = backStack.last()
+    val context = LocalContext.current
+
+    LaunchedEffect(current) {
+        val activity = context as? MainActivity
+        activity?.setHdrModeEnabled(current == Route.Deck)
+    }
     val isSelectionActive = when (current) {
         Route.Home -> ui.albumSelectionActive
         is Route.AlbumDetail -> ui.selectionActive || ui.manualSelectionActive
@@ -263,8 +308,22 @@ private fun NavHost(viewModel: SiftViewModel, favoritesEnabled: Boolean) {
 
     CompositionLocalProvider(LocalJxlEnabled provides settings.jxlEnabled) {
     Box(modifier = Modifier.fillMaxSize()) {
-        AnimatedContent(
-            targetState = current,
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val translationXMax = remember(density) { with(density) { 32.dp.toPx() } }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val progress = backProgress.value
+                    scaleX = 1f - (progress * 0.08f)
+                    scaleY = 1f - (progress * 0.08f)
+                    alpha = 1f - (progress * 0.15f)
+                    translationX = progress * translationXMax
+                }
+        ) {
+            AnimatedContent(
+                targetState = current,
             transitionSpec = {
                 // Material-style layered push: the screen on top travels the full width while
                 // the one underneath only drifts a third of it, so navigation reads as depth
@@ -353,6 +412,7 @@ private fun NavHost(viewModel: SiftViewModel, favoritesEnabled: Boolean) {
                     )
                 }
             }
+        }
         }
 
         FloatingActionDock(

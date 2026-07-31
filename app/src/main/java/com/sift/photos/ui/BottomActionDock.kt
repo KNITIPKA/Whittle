@@ -45,6 +45,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -95,6 +96,7 @@ enum class DockMode { Hidden, Browse, Sort, Bin, BinItem, Select, Trash }
  * compute their own context-aware labels (e.g. "Restore all" vs "Restore 3") and set them here,
  * so the dock just renders a Restore | Delete pair and forwards the taps.
  */
+@Stable
 class TrashActions {
     var leftLabel by mutableStateOf("")
     var rightLabel by mutableStateOf("")
@@ -106,6 +108,7 @@ class TrashActions {
  * Lets the deck screen feed its swipe actions to the dock, which lives above the
  * navigation animation. The deck rewires these whenever its top card changes.
  */
+@Stable
 class DeckActions {
     var enabled by mutableStateOf(false)
     var onReject: () -> Unit = {}
@@ -116,6 +119,7 @@ class DeckActions {
  * Lets the bin's full-screen viewer feed the dock the Delete / Restore actions for whichever
  * photo is currently open, so the same persistent bar drives them (rewired as you page).
  */
+@Stable
 class BinItemActions {
     var onDelete: () -> Unit = {}
     var onRestore: () -> Unit = {}

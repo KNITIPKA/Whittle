@@ -14,8 +14,9 @@ import com.awxkee.jxlcoder.coil.AnimatedJxlDecoder
 object JxlSupport {
     @Volatile var enabled: Boolean = false
 
-    /** Total on-disk budget for the two JXL caches, split full-size-heavy. */
-    @Volatile var cacheMaxBytes: Long = 512L * 1024 * 1024
+    /** Total on-disk budget for the two JXL caches, split full-size-heavy. This is the app's only
+     *  persistent image cache — Coil's own disk cache is deliberately off. */
+    @Volatile var cacheMaxBytes: Long = 256L * 1024 * 1024
 
     val fullCacheBytes: Long get() = cacheMaxBytes * 4 / 5
     val thumbCacheBytes: Long get() = cacheMaxBytes / 5

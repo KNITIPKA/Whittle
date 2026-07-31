@@ -39,6 +39,7 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -50,7 +51,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.DoneAll
-import androidx.compose.material.icons.filled.FilterAlt
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Star
@@ -75,6 +75,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -100,8 +101,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import android.graphics.Bitmap
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
+import coil3.request.ImageRequest
+import coil3.request.bitmapConfig
+import coil3.size.Size
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import com.sift.photos.R
 import com.sift.photos.SiftViewModel
 import com.sift.photos.data.Album
@@ -118,6 +125,73 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+/** Everything the album grid needs, all computed together on a background dispatcher. */
+@Immutable
+internal class AlbumGridData(
+    val items: List<MediaItem>,
+    val grouped: List<Pair<String, List<MediaItem>>>,
+    val scrubber: ScrubberIndex,
+) {
+    companion object {
+        val Empty = AlbumGridData(emptyList(), emptyList(), ScrubberIndex.Empty)
+    }
+}
+
+/**
+ * Maps a position on the date scrubber to the date label to show.
+ *
+ * Stores one label per date group plus that group's flat grid index, and binary-searches. The
+ * previous version materialised a `List<String>` with **one entry per grid slot** — for a
+ * 20 000-photo album that is a 20 000-element list of string references, rebuilt on the main
+ * thread every time the grouping changed. Same answers, a few hundred entries, and it is built on
+ * a background dispatcher with the rest of the grid data.
+ */
+@Immutable
+internal class ScrubberIndex(
+    /** Flat grid index of each group's header item, ascending. */
+    private val groupStarts: IntArray,
+    private val groupLabels: List<String>,
+    /** Total grid slots: one header plus its photos, per group. */
+    val totalSlots: Int,
+) {
+    /** The label for the group containing grid slot [slot]. */
+    fun labelAt(slot: Int): String {
+        if (groupLabels.isEmpty()) return ""
+        // Greatest group start <= slot.
+        var lo = 0
+        var hi = groupStarts.size - 1
+        var found = 0
+        while (lo <= hi) {
+            val mid = (lo + hi) ushr 1
+            if (groupStarts[mid] <= slot) {
+                found = mid
+                lo = mid + 1
+            } else {
+                hi = mid - 1
+            }
+        }
+        return groupLabels[found]
+    }
+
+    companion object {
+        val Empty = ScrubberIndex(IntArray(0), emptyList(), 0)
+
+        fun of(grouped: List<Pair<String, List<MediaItem>>>): ScrubberIndex {
+            if (grouped.isEmpty()) return Empty
+            val starts = IntArray(grouped.size)
+            val labels = ArrayList<String>(grouped.size)
+            var slot = 0
+            for ((i, group) in grouped.withIndex()) {
+                starts[i] = slot
+                labels += fullDate(group.second.first().dateSeconds)
+                // The grid lays out one header item followed by the group's photos.
+                slot += 1 + group.second.size
+            }
+            return ScrubberIndex(starts, labels, slot)
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun AlbumScreen(
@@ -132,11 +206,14 @@ fun AlbumScreen(
     val showSizes = settings.showSizes
     val showIndicators = settings.showIndicators
 
-    // Режим фільтрації: показувати тільки невідсортовані фото
-    var onlyUnsorted by rememberSaveable { mutableStateOf(false) }
-
     var sortMenuOpen by remember { mutableStateOf(false) }
-    val gridState = rememberLazyGridState()
+    // Compose out to two screenfuls beyond the viewport in each direction instead of the default
+    // ~one item. Tiles (and so their image requests) are therefore created well before they scroll
+    // into view, which is what stops the grid arriving as a wave of grey placeholders behind the
+    // finger. This single line is the largest scroll-smoothness win available here, and it is
+    // exactly what ReFra does on every one of its grids.
+    val cacheWindow = remember { LazyLayoutCacheWindow(ahead = 220.dp, behind = 120.dp) }
+    val gridState = rememberLazyGridState(cacheWindow = cacheWindow)
     val context = LocalContext.current
     val selectionMode = ui.selectionActive
     val manualSelectionMode = ui.manualSelectionActive
@@ -174,9 +251,15 @@ fun AlbumScreen(
         items.count { markedIds.contains(it.id) || favoritedIds.contains(it.id) || keptIds.contains(it.id) }
     }
 
-    // Фільтруємо елементи: якщо увімкнено onlyUnsorted, прибираємо позначені (видалені, збережені, обрані)
-    val filteredItems = remember(items, onlyUnsorted, markedIds, favoritedIds, keptIds) {
-        if (onlyUnsorted) {
+    // The eye. Open: everything is shown, sorted photos marked with their colour. Closed: sorted
+    // photos leave the grid entirely, so what remains is exactly what still needs a decision.
+    //
+    // Deliberately depends on the eye alone and not on selection mode: tying it to selection too
+    // would make every sorted photo reappear the moment you long-press, reflowing the grid out
+    // from under your finger mid-gesture.
+    val hideSorted = !showIndicators
+    val filteredItems = remember(items, hideSorted, markedIds, favoritedIds, keptIds) {
+        if (hideSorted) {
             items.filter { item ->
                 !markedIds.contains(item.id) &&
                         !keptIds.contains(item.id) &&
@@ -187,23 +270,39 @@ fun AlbumScreen(
         }
     }
 
-    val sorted = remember(filteredItems, sortOrder) { sortMedia(filteredItems, sortOrder) }
     val todayLabel = stringResource(R.string.date_today)
     val yesterdayLabel = stringResource(R.string.date_yesterday)
-    val grouped = remember(sorted, sortOrder, todayLabel, yesterdayLabel) {
-        if (sortOrder == SortOrder.LargestFirst) emptyList() else groupByDate(sorted, todayLabel, yesterdayLabel)
-    }
 
-    val scrubberLabels = remember(grouped) {
-        if (grouped.isEmpty()) emptyList()
-        else buildList {
-            grouped.forEach { (_, groupItems) ->
-                val label = fullDate(groupItems.first().dateSeconds)
-                add(label)
-                repeat(groupItems.size) { add(label) }
+    // Move heavy filtering, sorting, grouping AND the scrubber index off the main thread so the UI
+    // stays responsive even for huge albums.
+    val processedData by androidx.compose.runtime.produceState(
+        initialValue = AlbumGridData.Empty,
+        filteredItems, sortOrder, todayLabel, yesterdayLabel
+    ) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            val sorted = sortMedia(filteredItems, sortOrder)
+            val grouped = if (sortOrder == SortOrder.LargestFirst) {
+                emptyList()
+            } else {
+                groupByDate(sorted, todayLabel, yesterdayLabel)
             }
+            AlbumGridData(sorted, grouped, ScrubberIndex.of(grouped))
         }
     }
+    val sorted = processedData.items
+    val grouped = processedData.grouped
+    val scrubber = processedData.scrubber
+
+    // Item animations while the grid is being flung are pure cost: nobody can see a 300 ms
+    // cross-fade on a tile that is already gone, and running one per cell competes with decoding
+    // for the frame. Fade-in is off entirely (a thumbnail should appear the moment it is ready —
+    // that reads as faster), and fade-out is suppressed for as long as the grid is moving.
+    val isScrolling by remember { derivedStateOf { gridState.isScrollInProgress } }
+    val thumbFadeOutSpec = if (isScrolling) null else remember { spring<Float>() }
+
+    // One request size for the whole grid rather than a `remember` per tile.
+    val density = LocalDensity.current.density
+    val thumbPx = remember(density) { (120 * density).toInt().coerceIn(360, 1080) }
 
     fun startFrom(item: MediaItem?) {
         viewModel.startSession(album, sorted, item)
@@ -282,24 +381,16 @@ fun AlbumScreen(
                                 viewModel.setShowSizes(!showSizes)
                                 sortMenuOpen = false
                             }
-
-                            // Перемикач приховування відсортованих (тільки нові)
-                            AppMenuItem(
-                                text = stringResource(R.string.menu_only_unsorted),
-                                icon = Icons.Filled.FilterAlt,
-                                selected = onlyUnsorted,
-                            ) {
-                                onlyUnsorted = !onlyUnsorted
-                                sortMenuOpen = false
-                            }
                         }
                     }
 
-                    // Кнопка ока (приховування рамок, затемнень та нових іконок)
+                    // The eye: closed hides everything already sorted, leaving only what's left to do.
                     IconButton(onClick = { viewModel.setShowIndicators(!showIndicators) }) {
                         Icon(
                             imageVector = if (indicatorsVisible) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
-                            contentDescription = "Toggle markers visibility",
+                            contentDescription = stringResource(
+                                if (showIndicators) R.string.cd_hide_sorted else R.string.cd_show_sorted,
+                            ),
                             tint = if (indicatorsVisible) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -345,31 +436,40 @@ fun AlbumScreen(
                 ) {
                     // animateItem(): when the list reflows (sort change, "only unsorted",
                     // restores/deletes), tiles glide to their new spot instead of teleporting.
-                    val thumb: @Composable (MediaItem, Modifier) -> Unit = { item, itemModifier ->
-                        MediaThumb(
-                            item = item,
-                            marked = markedIds.contains(item.id),
-                            kept = keptIds.contains(item.id),
-                            favorited = favoritedIds.contains(item.id),
-                            selected = selectedIds.contains(item.id),
-                            selectionMode = isSelectionActive,
-                            showSize = showSizes,
-                            showIndicators = indicatorsVisible,
-                            onClick = { onThumbClick(item) },
-                            onSelect = { viewModel.toggleSelect(item) },
-                            onClearStatus = { viewModel.clearStatus(item) },
-                            onOpenWith = { openWith(context, item) },
-                            onTrash = { viewModel.trashItem(item) },
-                            onDelete = { viewModel.deleteItem(item) },
-                            modifier = itemModifier,
-                        )
-                    }
                     if (grouped.isEmpty()) {
-                        items(sorted, key = { it.id }) { item -> thumb(item, Modifier.animateItem()) }
+                        items(sorted, key = { it.id }, contentType = { "photo" }) { item ->
+                            val onClick = remember(item) { { onThumbClick(item) } }
+                            val onSelect = remember(item) { { viewModel.toggleSelect(item) } }
+                            val onClearStatus = remember(item) { { viewModel.clearStatus(item) } }
+                            val onOpenWith = remember(item) { { openWith(context, item) } }
+                            val onTrash = remember(item) { { viewModel.trashItem(item) } }
+                            val onDelete = remember(item) { { viewModel.deleteItem(item) } }
+                            MediaThumb(
+                                item = item,
+                                marked = markedIds.contains(item.id),
+                                kept = keptIds.contains(item.id),
+                                favorited = favoritedIds.contains(item.id),
+                                selected = selectedIds.contains(item.id),
+                                selectionMode = isSelectionActive,
+                                showSize = showSizes,
+                                showIndicators = indicatorsVisible,
+                                thumbPx = thumbPx,
+                                onClick = onClick,
+                                onSelect = onSelect,
+                                onClearStatus = onClearStatus,
+                                onOpenWith = onOpenWith,
+                                onTrash = onTrash,
+                                onDelete = onDelete,
+                                modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = thumbFadeOutSpec),
+                            )
+                        }
                     } else {
                         grouped.forEach { (label, groupItems) ->
-                            val allSelected = groupItems.all { selectedIds.contains(it.id) }
-                            item(span = { GridItemSpan(maxLineSpan) }, key = "header_$label") {
+                            val groupKey = "header_${label}_${groupItems.firstOrNull()?.id ?: 0L}"
+                            item(span = { GridItemSpan(maxLineSpan) }, key = groupKey, contentType = "header") {
+                                val allSelected = remember(groupItems, selectedIds) {
+                                    groupItems.all { selectedIds.contains(it.id) }
+                                }
                                 DateHeader(
                                     label = label,
                                     allSelected = allSelected,
@@ -377,17 +477,42 @@ fun AlbumScreen(
                                         if (!isSelectionActive) viewModel.toggleManualSelection()
                                         viewModel.toggleSelectAll(groupItems)
                                     },
-                                    modifier = Modifier.animateItem(),
+                                    modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = thumbFadeOutSpec),
                                 )
                             }
-                            items(groupItems, key = { it.id }) { item -> thumb(item, Modifier.animateItem()) }
+                            items(groupItems, key = { it.id }, contentType = { "photo" }) { item ->
+                                val onClick = remember(item) { { onThumbClick(item) } }
+                                val onSelect = remember(item) { { viewModel.toggleSelect(item) } }
+                                val onClearStatus = remember(item) { { viewModel.clearStatus(item) } }
+                                val onOpenWith = remember(item) { { openWith(context, item) } }
+                                val onTrash = remember(item) { { viewModel.trashItem(item) } }
+                                val onDelete = remember(item) { { viewModel.deleteItem(item) } }
+                                MediaThumb(
+                                    item = item,
+                                    marked = markedIds.contains(item.id),
+                                    kept = keptIds.contains(item.id),
+                                    favorited = favoritedIds.contains(item.id),
+                                    selected = selectedIds.contains(item.id),
+                                    selectionMode = isSelectionActive,
+                                    showSize = showSizes,
+                                    showIndicators = indicatorsVisible,
+                                    thumbPx = thumbPx,
+                                    onClick = onClick,
+                                    onSelect = onSelect,
+                                    onClearStatus = onClearStatus,
+                                    onOpenWith = onOpenWith,
+                                    onTrash = onTrash,
+                                    onDelete = onDelete,
+                                    modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = thumbFadeOutSpec),
+                                )
+                            }
                         }
                     }
                 }
-                if (scrubberLabels.size >= 30) {
+                if (scrubber.totalSlots >= 30) {
                     DateFastScroller(
                         state = gridState,
-                        labels = scrubberLabels,
+                        scrubber = scrubber,
                         topInset = innerPadding.calculateTopPadding() + 3.dp,
                         bottomInset = innerPadding.calculateBottomPadding() + DockContentHeight + 8.dp,
                     )
@@ -400,13 +525,13 @@ fun AlbumScreen(
 @Composable
 private fun BoxScope.DateFastScroller(
     state: LazyGridState,
-    labels: List<String>,
+    scrubber: ScrubberIndex,
     topInset: Dp,
     bottomInset: Dp,
 ) {
     val haptics = rememberAppHaptics()
     val density = LocalDensity.current
-    val total = labels.size
+    val total = scrubber.totalSlots
 
     val handleHeight = 56.dp
     val handleHeightPx = with(density) { handleHeight.toPx() }
@@ -425,20 +550,38 @@ private fun BoxScope.DateFastScroller(
 
     val scrollFraction by remember {
         derivedStateOf {
-            val count = state.layoutInfo.totalItemsCount
-            if (count <= 1) 0f else state.firstVisibleItemIndex.toFloat() / (count - 1)
+            val visibleItems = state.layoutInfo.visibleItemsInfo
+            if (visibleItems.isEmpty()) {
+                0f
+            } else {
+                val firstItem = visibleItems.first()
+                val totalCount = state.layoutInfo.totalItemsCount
+                if (totalCount <= 1) {
+                    0f
+                } else {
+                    val firstRow = firstItem.row
+                    val nextRowItem = visibleItems.firstOrNull { it.row > firstRow }
+                    val step = if (nextRowItem != null) {
+                        nextRowItem.index - firstItem.index
+                    } else {
+                        val firstRowItemsCount = visibleItems.count { it.row == firstRow }
+                        firstRowItemsCount
+                    }
+                    val itemHeight = firstItem.size.height.toFloat().coerceAtLeast(1f)
+                    val scrollOffset = state.firstVisibleItemScrollOffset.toFloat()
+                    val smoothIndex = firstItem.index + (scrollOffset / itemHeight) * step
+                    (smoothIndex / (totalCount - 1)).coerceIn(0f, 1f)
+                }
+            }
         }
     }
-    val fraction = (if (dragging) thumbTopPx / maxTravel else scrollFraction).coerceIn(0f, 1f)
-    val index = (fraction * (total - 1)).toInt().coerceIn(0, total - 1)
-    val label = labels[index]
-
-    val monthKey = label.substringAfter(' ')
-    var lastMonth by remember { mutableStateOf(monthKey) }
-    LaunchedEffect(monthKey, dragging) {
-        if (dragging && monthKey != lastMonth) haptics.tick()
-        lastMonth = monthKey
+    val fractionProvider = remember {
+        {
+            val currentMaxTravel = (rootHeightPx - topPx - bottomPx - handleHeightPx).coerceAtLeast(1f)
+            (if (dragging) thumbTopPx / currentMaxTravel else scrollFraction).coerceIn(0f, 1f)
+        }
     }
+    var lastMonth by remember { mutableStateOf("") }
 
     val active = dragging || state.isScrollInProgress
     val handleAlpha by animateFloatAsState(if (active) 1f else 0.5f, tween(220), label = "handleAlpha")
@@ -448,8 +591,6 @@ private fun BoxScope.DateFastScroller(
             .matchParentSize()
             .onSizeChanged { rootHeightPx = it.height.toFloat().coerceAtLeast(1f) },
     ) {
-        val thumbOffsetY = with(density) { (topPx + fraction * maxTravel).toDp() }
-
         // The date bubble springs in when the scrub starts and fades out on release.
         AnimatedVisibility(
             visible = dragging,
@@ -457,8 +598,13 @@ private fun BoxScope.DateFastScroller(
             exit = fadeOut(tween(Motion.Faster)),
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .offset(x = (-64).dp, y = (thumbOffsetY + handleHeight / 2 - 22.dp).coerceAtLeast(0.dp)),
+                .offset {
+                    val y = (topPx + fractionProvider() * maxTravel + handleHeightPx / 2 - 22.dp.toPx()).coerceAtLeast(0f)
+                    IntOffset((-64).dp.toPx().roundToInt(), y.roundToInt())
+                },
         ) {
+            val index = (fractionProvider() * (total - 1)).toInt().coerceIn(0, total - 1)
+            val label = scrubber.labelAt(index)
             Surface(
                 shape = RoundedCornerShape(50),
                 color = MaterialTheme.colorScheme.primary,
@@ -478,7 +624,10 @@ private fun BoxScope.DateFastScroller(
         Box(
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .offset(y = thumbOffsetY)
+                .offset {
+                    val y = topPx + fractionProvider() * maxTravel
+                    IntOffset(0, y.roundToInt())
+                }
                 .width(48.dp)
                 .height(handleHeight)
                 .pointerInput(total) {
@@ -487,9 +636,10 @@ private fun BoxScope.DateFastScroller(
                             dragging = true
                             lastRequestedIndex = -1
                             val mt = (rootHeightPx - topPx - bottomPx - handleHeightPx).coerceAtLeast(1f)
-                            val count = state.layoutInfo.totalItemsCount
-                            val f = if (count <= 1) 0f else state.firstVisibleItemIndex.toFloat() / (count - 1)
-                            thumbTopPx = f.coerceIn(0f, 1f) * mt
+                            thumbTopPx = scrollFraction * mt
+                            val f = thumbTopPx / mt
+                            val target = (f * (total - 1)).toInt().coerceIn(0, total - 1)
+                            lastMonth = scrubber.labelAt(target).substringAfter(' ')
                         },
                         onVerticalDrag = { change, dragAmount ->
                             change.consume()
@@ -503,6 +653,11 @@ private fun BoxScope.DateFastScroller(
                             if (target != lastRequestedIndex) {
                                 lastRequestedIndex = target
                                 state.requestScrollToItem(target)
+                                val currentMonth = scrubber.labelAt(target).substringAfter(' ')
+                                if (currentMonth.isNotEmpty() && currentMonth != lastMonth) {
+                                    haptics.tick()
+                                    lastMonth = currentMonth
+                                }
                             }
                         },
                         onDragEnd = { dragging = false },
@@ -578,6 +733,8 @@ private fun MediaThumb(
     selectionMode: Boolean,
     showSize: Boolean,
     showIndicators: Boolean,
+    /** Request size for the thumbnail, computed once at grid scope rather than per tile. */
+    thumbPx: Int,
     onClick: () -> Unit,
     onSelect: () -> Unit,
     onClearStatus: () -> Unit,
@@ -590,17 +747,32 @@ private fun MediaThumb(
     var menuOpen by remember { mutableStateOf(false) }
     val hasStatus = marked || kept || favorited
 
-    val selectionScale by animateFloatAsState(
-        targetValue = if (selected) 0.85f else 1f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow),
-        label = "selectionScale"
-    )
+    // Both of these used to be unconditional `animateFloatAsState` calls, i.e. two running
+    // animations and two snapshot observers for EVERY tile on screen, continuously created and
+    // torn down as cells recycle during a fling — for values that are constant unless you are
+    // actually selecting something or toggling the indicator eye. Now the animation only exists
+    // when it has something to animate; otherwise these are plain constants and the tile is a
+    // pure, cheap reader. (Same shape as ReFra's MediaImage.)
+    val selectionScale = if (selectionMode) {
+        animateFloatAsState(
+            targetValue = if (selected) 0.85f else 1f,
+            animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow),
+            label = "selectionScale",
+        ).value
+    } else {
+        1f
+    }
     // The dim over sorted photos fades in/out (e.g. toggling the eye) instead of snapping.
-    val dimAlpha by animateFloatAsState(
-        targetValue = if (hasStatus && showIndicators) 0.38f else 1f,
-        animationSpec = tween(Motion.Fast, easing = Motion.Standard),
-        label = "thumbDim",
-    )
+    val dimTarget = if (hasStatus && showIndicators) 0.38f else 1f
+    val dimAlpha = if (hasStatus) {
+        animateFloatAsState(
+            targetValue = dimTarget,
+            animationSpec = tween(Motion.Fast, easing = Motion.Standard),
+            label = "thumbDim",
+        ).value
+    } else {
+        1f
+    }
 
     Box(
         modifier = modifier
@@ -635,8 +807,16 @@ private fun MediaThumb(
                 // not as a broken grey photo (JXL thumbs can take a while on first decode).
                 var thumbLoaded by remember { mutableStateOf(false) }
                 LoadingPulse(visible = !thumbLoaded, modifier = Modifier.matchParentSize())
+                val context = LocalContext.current
+                val request = remember(item.uri, thumbPx) {
+                    ImageRequest.Builder(context)
+                        .data(item.uri)
+                        .size(Size(thumbPx, thumbPx))
+                        .bitmapConfig(Bitmap.Config.RGB_565)
+                        .build()
+                }
                 AsyncImage(
-                    model = item.uri,
+                    model = request,
                     contentDescription = item.displayName,
                     contentScale = ContentScale.Crop,
                     onState = { state ->

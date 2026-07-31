@@ -1,6 +1,11 @@
 package com.sift.photos.ui
 
-import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,8 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -26,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import coil3.request.ImageRequest
+import coil3.request.crossfade
 import coil3.size.Size
 import com.sift.photos.R
 import com.sift.photos.data.MediaItem
@@ -41,8 +46,15 @@ internal val MediaItem.isJxlFile: Boolean get() = isJxl
 /**
  * A full-size photo that appears INSTANTLY: a small cached thumbnail (memory cache, the system
  * thumbnail store, or the app's JXL cache — all millisecond-fast) renders underneath first,
- * and the full-quality decode fades in over it when ready. For heavy originals — JPEG XL in
- * particular — this reads as the photo progressively sharpening instead of a blank card.
+ * and the full-quality decode fades in over it when ready. For heavy originals this reads as the
+ * photo progressively sharpening instead of a blank card.
+ *
+ * That two-layer behaviour is what the name promises and it is real again: at some point this had
+ * been reduced to a single request, so a photo that took a second or more to decode left the card
+ * showing nothing but its blurred backdrop until it landed.
+ *
+ * Both requests are ordinary [AsyncImage]s, so Coil cancels them when the card leaves composition
+ * — backing out of the deck abandons an in-flight decode rather than letting it run on.
  *
  * JPEG XL photos decode exactly once, at native resolution (see MediaStoreThumbnailFetcher):
  * the native decoder pays the same cost regardless of the requested size, so there's no
@@ -61,6 +73,7 @@ internal fun ProgressiveImage(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Fit,
+    targetSize: Size? = null,
     onFullState: ((AsyncImagePainter.State) -> Unit)? = null,
 ) {
     if (item.isJxlFile && !LocalJxlEnabled.current) {
@@ -68,25 +81,61 @@ internal fun ProgressiveImage(
         return
     }
     val context = LocalContext.current
+
+    // Layer 1: a thumbnail-sized request. Kept at or below the fetcher's thumbnail threshold on
+    // purpose, so it is answered by the system thumbnail store — measured at 8-19 ms even for a
+    // 125 MB PNG — or, more often, straight from the memory cache the grid already filled. This is
+    // what puts the photo on screen the instant the card appears.
+    val previewRequest = remember(item.uri) {
+        ImageRequest.Builder(context)
+            .data(item.uri)
+            .size(Size(PreviewPx, PreviewPx))
+            .build()
+    }
+
+    // Layer 2: the real thing, drawn over the preview and cross-faded in when it lands. For an
+    // ordinary photo that is a few tens of milliseconds later and invisible; for a pathological
+    // one it is a second or so, during which you are looking at a soft version of the right photo
+    // rather than an empty card.
+    val fullRequest = remember(item.uri, item.isJxlFile, targetSize) {
+        ImageRequest.Builder(context)
+            .data(item.uri)
+            .apply {
+                if (item.isJxlFile) {
+                    size(Size(1280, 1280))
+                } else if (targetSize != null) {
+                    size(targetSize)
+                }
+            }
+            .crossfade(true)
+            .build()
+    }
+
     Box(modifier) {
         AsyncImage(
-            model = ImageRequest.Builder(context)
-                .data(item.uri)
-                .size(Size(512, 512))
-                .build(),
+            model = previewRequest,
             contentDescription = null,
             contentScale = contentScale,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.matchParentSize(),
         )
+        // Left mounted underneath rather than swapped out once the full image arrives: it is the
+        // same photo at the same aspect ratio, so it sits exactly behind, and keeping it means the
+        // cross-fade never reveals an empty card mid-transition.
         AsyncImage(
-            model = item.uri,
+            model = fullRequest,
             contentDescription = contentDescription,
             contentScale = contentScale,
             onState = onFullState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.matchParentSize(),
         )
     }
 }
+
+/**
+ * Size of the instant preview layer. Must stay at or under the image fetcher's thumbnail threshold
+ * so it takes the system-thumbnail fast path instead of decoding the original.
+ */
+private const val PreviewPx = 1024
 
 /**
  * What a .jxl file shows while JPEG XL support is off: a quiet ".JXL" tag (grid tiles), plus
@@ -123,29 +172,19 @@ internal fun JxlDisabledStub(showHint: Boolean, modifier: Modifier = Modifier) {
 }
 
 /**
- * A softly pulsing overlay for a tile whose thumbnail hasn't been decoded yet, so an empty
- * cell reads as "loading" rather than a broken grey photo. The alpha is derived from the
- * absolute frame clock, so every pulsing tile on screen breathes in perfect sync instead of
- * each running its own out-of-phase animation. Draw-phase only — no recomposition per frame.
+ * The placeholder behind a tile whose thumbnail hasn't been decoded yet, so an empty cell reads as
+ * "loading" rather than a broken grey photo.
+ *
+ * Deliberately static. This used to pulse via an `infiniteRepeatable` animation — but that runs
+ * **per un-loaded tile**, so a fast fling through un-cached photos had twenty-plus independent
+ * animations each invalidating their own frame, at precisely the moment the frame budget is
+ * tightest and the decoder is already saturated. Animating placeholders make scrolling worse in
+ * exactly the situation they exist to reassure you about. A flat fill costs nothing, and the fast
+ * gallery apps (ReFra included) all draw a plain colour here.
  */
 @Composable
 internal fun LoadingPulse(visible: Boolean, modifier: Modifier = Modifier) {
     if (!visible) return
-    val alpha = remember { mutableFloatStateOf(0.35f) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            withInfiniteAnimationFrameMillis { ms ->
-                // Shared triangle wave over the global clock: 0.35 → 1 → 0.35 every 1.3 s.
-                val phase = (ms % 1300L) / 1300f
-                val tri = if (phase < 0.5f) phase * 2f else 2f - phase * 2f
-                alpha.floatValue = 0.35f + tri * 0.65f
-            }
-        }
-    }
     val color = MaterialTheme.colorScheme.surfaceContainerLow
-    Box(
-        modifier
-            .graphicsLayer { this.alpha = alpha.floatValue }
-            .background(color),
-    )
+    Box(modifier.background(color))
 }

@@ -15,6 +15,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -25,9 +26,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -37,6 +41,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PermMedia
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material.icons.filled.Tune
@@ -54,6 +59,7 @@ import androidx.compose.material3.FabPosition
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -61,6 +67,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -79,13 +86,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import android.graphics.Bitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.bitmapConfig
+import coil3.size.Size
 import com.sift.photos.R
 import com.sift.photos.SiftViewModel
 import com.sift.photos.data.Album
 import com.sift.photos.data.MediaFilter
 import com.sift.photos.theme.DeleteRed
+import com.sift.photos.theme.KeepGreen
 import com.sift.photos.theme.Motion
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -99,6 +115,20 @@ fun HomeScreen(
     var filterMenuOpen by remember { mutableStateOf(false) }
     val albumSelectionMode = ui.albumSelectionActive
     BackHandler(enabled = albumSelectionMode) { viewModel.clearAlbumSelection() }
+
+    // How much of each album is still undecided. Reaching zero everywhere is the goal the whole
+    // app is built around, so it gets shown per album as "12 of 284" plus a progress bar rather
+    // than being something you have to infer.
+    //
+    // A single pass over the library, so it runs on a background dispatcher. Affordable because
+    // this screen isn't composed while you're swiping — the nav host only keeps the current route
+    // — so it recomputes when you come back here, not once per card.
+    val remainingByAlbum by androidx.compose.runtime.produceState(
+        initialValue = emptyMap<Long, Int>(),
+        ui.albums, ui.allMedia, ui.marked, ui.kept, ui.favorited, settings.mediaFilter,
+    ) {
+        value = withContext(Dispatchers.Default) { viewModel.unsortedCountByAlbum() }
+    }
 
     val markedByBucket = remember(ui.marked) { ui.marked.groupingBy { it.bucketId }.eachCount() }
     val totalMarked = ui.markedCount
@@ -193,21 +223,16 @@ fun HomeScreen(
                 val pinnedSet = ui.pinnedAlbumIds
                 val pinned = ui.albums.filter { !it.isAll && pinnedSet.contains(it.id) }
                 val others = ui.albums.filter { !it.isAll && !pinnedSet.contains(it.id) }
-                val pullState = rememberPullToRefreshState()
-                val albumCard: @Composable (Album, Modifier) -> Unit = { album, itemModifier ->
-                    AlbumCard(
-                        album = album,
-                        marked = isAllMarked(album),
-                        selected = ui.selectedAlbumIds.contains(album.id),
-                        selectionMode = albumSelectionMode,
-                        pinned = pinnedSet.contains(album.id),
-                        updated = ui.recentlyUpdated.contains(album.id),
-                        onClick = { if (albumSelectionMode) viewModel.toggleAlbumSelect(album) else onOpenAlbum(album) },
-                        onSelect = { viewModel.toggleAlbumSelect(album) },
-                        onTogglePin = { viewModel.togglePin(album) },
-                        modifier = itemModifier,
-                    )
+    // Pre-compose roughly two screenfuls beyond the viewport in each direction (the default is
+    // about one item), so tiles start loading their thumbnails well before they scroll into view.
+    val albumCacheWindow = remember { LazyLayoutCacheWindow(ahead = 220.dp, behind = 120.dp) }
+                val albumGridState = rememberLazyGridState(cacheWindow = albumCacheWindow)
+                // Album covers shouldn't run placement/fade animations mid-fling.
+                val albumsScrolling by remember {
+                    derivedStateOf { albumGridState.isScrollInProgress }
                 }
+                val albumFadeOutSpec = if (albumsScrolling) null else remember { spring<Float>() }
+                val pullState = rememberPullToRefreshState()
                 Box(Modifier.fillMaxSize()) {
                     PullToRefreshBox(
                         isRefreshing = ui.isRefreshing,
@@ -218,6 +243,7 @@ fun HomeScreen(
                             .padding(top = innerPadding.calculateTopPadding()),
                     ) {
                         LazyVerticalGrid(
+                            state = albumGridState,
                             modifier = Modifier.graphicsLayer {
                                 // Let the whole gallery rubber-band down with the pull.
                                 translationY = pullState.distanceFraction * 56.dp.toPx()
@@ -234,14 +260,19 @@ fun HomeScreen(
                         ) {
                             if (all != null) {
                                 item(span = { GridItemSpan(maxLineSpan) }, key = "hero") {
+                                    val heroOnClick = remember(all, albumSelectionMode) {
+                                        { if (albumSelectionMode) viewModel.toggleAlbumSelect(all) else onOpenAlbum(all) }
+                                    }
+                                    val heroOnSelect = remember(all) { { viewModel.toggleAlbumSelect(all) } }
                                     AllMediaHero(
                                         album = all,
+                                        remaining = remainingByAlbum[all.id],
                                         marked = isAllMarked(all),
                                         selected = ui.selectedAlbumIds.contains(all.id),
                                         selectionMode = albumSelectionMode,
                                         updated = ui.recentlyUpdated.contains(all.id),
-                                        onClick = { if (albumSelectionMode) viewModel.toggleAlbumSelect(all) else onOpenAlbum(all) },
-                                        onSelect = { viewModel.toggleAlbumSelect(all) },
+                                        onClick = heroOnClick,
+                                        onSelect = heroOnSelect,
                                     )
                                 }
                             }
@@ -251,13 +282,51 @@ fun HomeScreen(
                                 }
                                 // animateItem: pinning/unpinning and refresh reorders glide the
                                 // cards to their new spot instead of teleporting them.
-                                items(pinned, key = { it.id }) { album -> albumCard(album, Modifier.animateItem()) }
+                                items(pinned, key = { it.id }) { album ->
+                                    val onClick = remember(album, albumSelectionMode) {
+                                        { if (albumSelectionMode) viewModel.toggleAlbumSelect(album) else onOpenAlbum(album) }
+                                    }
+                                    val onSelect = remember(album) { { viewModel.toggleAlbumSelect(album) } }
+                                    val onTogglePin = remember(album) { { viewModel.togglePin(album) } }
+                                    AlbumCard(
+                                        album = album,
+                                        remaining = remainingByAlbum[album.id],
+                                        marked = isAllMarked(album),
+                                        selected = ui.selectedAlbumIds.contains(album.id),
+                                        selectionMode = albumSelectionMode,
+                                        pinned = true,
+                                        updated = ui.recentlyUpdated.contains(album.id),
+                                        onClick = onClick,
+                                        onSelect = onSelect,
+                                        onTogglePin = onTogglePin,
+                                        modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = albumFadeOutSpec),
+                                    )
+                                }
                             }
                             if (others.isNotEmpty()) {
                                 item(span = { GridItemSpan(maxLineSpan) }, key = "sec_albums") {
                                     SectionHeader(stringResource(R.string.section_albums))
                                 }
-                                items(others, key = { it.id }) { album -> albumCard(album, Modifier.animateItem()) }
+                                items(others, key = { it.id }) { album ->
+                                    val onClick = remember(album, albumSelectionMode) {
+                                        { if (albumSelectionMode) viewModel.toggleAlbumSelect(album) else onOpenAlbum(album) }
+                                    }
+                                    val onSelect = remember(album) { { viewModel.toggleAlbumSelect(album) } }
+                                    val onTogglePin = remember(album) { { viewModel.togglePin(album) } }
+                                    AlbumCard(
+                                        album = album,
+                                        remaining = remainingByAlbum[album.id],
+                                        marked = isAllMarked(album),
+                                        selected = ui.selectedAlbumIds.contains(album.id),
+                                        selectionMode = albumSelectionMode,
+                                        pinned = false,
+                                        updated = ui.recentlyUpdated.contains(album.id),
+                                        onClick = onClick,
+                                        onSelect = onSelect,
+                                        onTogglePin = onTogglePin,
+                                        modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = albumFadeOutSpec),
+                                    )
+                                }
                             }
                         }
                     }
@@ -307,10 +376,77 @@ private fun rememberPulse(active: Boolean): Float {
     return scale.value
 }
 
+
+/**
+ * Sorting progress drawn ON the album cover: a count pill and a bar along the bottom edge.
+ *
+ * Deliberately an overlay rather than rows beneath the card's text. Album subtitles run to a
+ * variable one-to-three lines, so anything added under them starts at a different height on every
+ * card and the whole grid goes ragged — which is exactly what happened. The cover is a fixed 1:1
+ * box, so hanging the progress off that costs no vertical space and cannot break alignment.
+ */
+@Composable
+private fun BoxScope.AlbumProgressOverlay(album: Album, remaining: Int?) {
+    val total = album.count
+    if (total <= 0 || remaining == null) return
+    val left = remaining.coerceIn(0, total)
+    val done = left == 0
+
+    val fraction by animateFloatAsState(
+        targetValue = (total - left).toFloat() / total,
+        animationSpec = tween(Motion.Fast, easing = Motion.Standard),
+        label = "albumProgress",
+    )
+
+    // The count, in the same dark pill the photo thumbnails use for duration/size.
+    Row(
+        modifier = Modifier
+            .align(Alignment.BottomStart)
+            .padding(start = 6.dp, bottom = 10.dp)
+            .background(
+                if (done) KeepGreen.copy(alpha = 0.9f) else Color.Black.copy(alpha = 0.55f),
+                RoundedCornerShape(50),
+            )
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (done) {
+            Icon(
+                Icons.Filled.Check,
+                contentDescription = stringResource(R.string.album_all_sorted),
+                tint = Color.White,
+                modifier = Modifier.size(13.dp),
+            )
+        } else {
+            Text(
+                text = "$left / $total",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+                maxLines = 1,
+            )
+        }
+    }
+
+    LinearProgressIndicator(
+        progress = { fraction },
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .fillMaxWidth()
+            .height(4.dp),
+        color = if (done) KeepGreen else MaterialTheme.colorScheme.primary,
+        trackColor = Color.Black.copy(alpha = 0.45f),
+        gapSize = 0.dp,
+        drawStopIndicator = {},
+    )
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun AllMediaHero(
     album: Album,
+    /** Photos across the whole library still awaiting a decision; null while being computed. */
+    remaining: Int?,
     marked: Boolean,
     selected: Boolean,
     selectionMode: Boolean,
@@ -353,8 +489,18 @@ private fun AllMediaHero(
         if (album.coverIsJxl && !LocalJxlEnabled.current) {
             JxlDisabledStub(showHint = false, modifier = Modifier.fillMaxSize())
         } else {
+            val context = LocalContext.current
+            val density = LocalDensity.current.density
+            val thumbPx = remember(density) { (180 * density).toInt().coerceIn(360, 1080) }
+            val request = remember(album.coverUri, thumbPx) {
+                ImageRequest.Builder(context)
+                    .data(album.coverUri)
+                    .size(Size(thumbPx, thumbPx))
+                    .bitmapConfig(Bitmap.Config.RGB_565)
+                    .build()
+            }
             AsyncImage(
-                model = album.coverUri,
+                model = request,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
@@ -400,6 +546,39 @@ private fun AllMediaHero(
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color.White.copy(alpha = 0.85f),
             )
+            // The library-wide score, on the line it belongs to rather than as another block.
+            if (remaining != null && album.count > 0) {
+                Text(
+                    text = if (remaining == 0) {
+                        stringResource(R.string.album_all_sorted)
+                    } else {
+                        stringResource(R.string.album_remaining_of, remaining, album.count)
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (remaining == 0) KeepGreen else Color.White,
+                )
+            }
+        }
+        // Full-width along the very bottom edge of the hero, so it reads as this card's progress
+        // without taking a row of its own.
+        if (remaining != null && album.count > 0) {
+            val heroFraction by animateFloatAsState(
+                targetValue = (album.count - remaining.coerceIn(0, album.count)).toFloat() / album.count,
+                animationSpec = tween(Motion.Fast, easing = Motion.Standard),
+                label = "heroProgress",
+            )
+            LinearProgressIndicator(
+                progress = { heroFraction },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(4.dp),
+                color = if (remaining == 0) KeepGreen else MaterialTheme.colorScheme.primary,
+                trackColor = Color.Black.copy(alpha = 0.45f),
+                gapSize = 0.dp,
+                drawStopIndicator = {},
+            )
         }
     }
 }
@@ -408,6 +587,8 @@ private fun AllMediaHero(
 @Composable
 private fun AlbumCard(
     album: Album,
+    /** Photos in this album still awaiting a decision; null while the count is being computed. */
+    remaining: Int?,
     marked: Boolean,
     selected: Boolean,
     selectionMode: Boolean,
@@ -458,8 +639,18 @@ private fun AlbumCard(
             if (album.coverIsJxl && !LocalJxlEnabled.current) {
                 JxlDisabledStub(showHint = false, modifier = Modifier.fillMaxSize())
             } else {
+                val context = LocalContext.current
+                val density = LocalDensity.current.density
+                val thumbPx = remember(density) { (180 * density).toInt().coerceIn(360, 1080) }
+                val request = remember(album.coverUri, thumbPx) {
+                    ImageRequest.Builder(context)
+                        .data(album.coverUri)
+                        .size(Size(thumbPx, thumbPx))
+                        .bitmapConfig(Bitmap.Config.RGB_565)
+                        .build()
+                }
                 AsyncImage(
-                    model = album.coverUri,
+                    model = request,
                     contentDescription = album.name,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
@@ -469,6 +660,7 @@ private fun AlbumCard(
             if (selected) Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.primary.copy(alpha = 0.20f)))
             // A pin badge marks albums kept at the top; hidden while selecting (the dot takes over).
             if (pinned && !selectionMode) CornerBadge(Alignment.TopStart, Color.Black.copy(alpha = 0.45f), Icons.Filled.PushPin)
+            AlbumProgressOverlay(album = album, remaining = remaining)
             if (!selectionMode && marked) {
                 CornerBadge(Alignment.TopEnd, DeleteRed, Icons.Filled.Delete)
             }
@@ -516,11 +708,22 @@ private fun AlbumCard(
 }
 
 @Composable
-private fun albumSubtitleParts(album: Album): List<String> = buildList {
-    if (album.photoCount > 0) add(pluralStringResource(R.plurals.photos, album.photoCount, album.photoCount))
-    if (album.videoCount > 0) add(pluralStringResource(R.plurals.videos, album.videoCount, album.videoCount))
-    if (album.sizeBytes > 0) add(formatSize(album.sizeBytes))
-}.ifEmpty { listOf(pluralStringResource(R.plurals.items, album.count, album.count)) }
+private fun albumSubtitleParts(album: Album): List<String> {
+    val photoCount = album.photoCount
+    val videoCount = album.videoCount
+    val sizeBytes = album.sizeBytes
+    val count = album.count
+    val photosText = pluralStringResource(R.plurals.photos, photoCount, photoCount)
+    val videosText = pluralStringResource(R.plurals.videos, videoCount, videoCount)
+    val itemsText = pluralStringResource(R.plurals.items, count, count)
+    return remember(photoCount, videoCount, sizeBytes, count, photosText, videosText, itemsText) {
+        buildList {
+            if (photoCount > 0) add(photosText)
+            if (videoCount > 0) add(videosText)
+            if (sizeBytes > 0) add(formatSize(sizeBytes))
+        }.ifEmpty { listOf(itemsText) }
+    }
+}
 
 @Composable
 private fun albumSubtitle(album: Album): String =

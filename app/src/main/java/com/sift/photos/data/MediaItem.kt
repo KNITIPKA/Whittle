@@ -27,8 +27,14 @@ data class MediaItem(
     /** For items in the system trash: when they expire (≈ deletion time + 30 days), so
      *  sorting by this descending = most recently deleted first. 0 for live items. */
     val dateExpiresSeconds: Long = 0L,
-) {
-    /** True for JPEG XL files — the one format nothing on the platform can decode, so the app's
-     *  own decoder + caches handle it (and it can be switched off entirely in settings). */
-    val isJxl: Boolean get() = displayName.endsWith(".jxl", ignoreCase = true)
-}
+    /**
+     * True for JPEG XL files — the one format nothing on the platform can decode, so the app's
+     * own decoder + caches handle it (and it can be switched off entirely in settings).
+     *
+     * A stored field, not a computed `get()`. Every grid tile and every deck card consults this
+     * several times per composition, and as a getter each of those was a fresh case-insensitive
+     * suffix comparison. It depends only on the file name, so it is resolved once when the item is
+     * read out of MediaStore.
+     */
+    val isJxl: Boolean = displayName.endsWith(".jxl", ignoreCase = true),
+)

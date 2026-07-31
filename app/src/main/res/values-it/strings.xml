@@ -11,7 +11,6 @@
     <string name="action_show_sizes">Mostra dimensioni</string>
     <string name="action_hide_sizes">Nascondi dimensioni</string>
     <string name="menu_show_sizes">Mostra dimensioni</string>
-    <string name="menu_only_unsorted">Solo non ordinati</string>
 
     <!-- Onboarding -->
     <string name="onboarding_welcome">Ti diamo il benvenuto in Whittle</string>
@@ -170,4 +169,47 @@
         <item quantity="one">%d elemento</item>
         <item quantity="other">%d elementi</item>
     </plurals>
+    <string name="jxl_cache_clear_title">Svuota cache</string>
+    <string name="jxl_cache_clear_sub">Elimina le anteprime JPEG XL memorizzate. Verranno decodificate di nuovo quando servono.</string>
+    <string name="cd_hide_sorted">Nascondi le foto ordinate</string>
+    <string name="cd_show_sorted">Mostra le foto ordinate</string>
+    <string name="album_remaining_of">%1$d su %2$d rimasti</string>
+    <string name="album_all_sorted">Tutto ordinato</string>
+    <string name="action_cancel">Annulla</string>
+    <string name="confirm_delete_title">Eliminare definitivamente?</string>
+    <string name="confirm_delete_message">Queste foto e questi video verranno eliminati definitivamente. L’operazione non può essere annullata.</string>
+    <string name="confirm_delete_action">Elimina</string>
+    <string name="confirm_trash_title">Spostare nel cestino?</string>
+    <string name="confirm_trash_message">Queste foto e questi video finiranno nel cestino di sistema, da cui potrai ripristinarli per circa 30 giorni.</string>
+    <string name="confirm_trash_action">Sposta nel cestino</string>
+    <string name="onboarding_continue">Continua</string>
+    <string name="onboarding_perm_title">Accesso alle tue foto</string>
+    <string name="onboarding_perm_body">Whittle ha bisogno di accedere alle tue foto e ai tuoi video per mostrarli — e per eliminarli o spostarli nel cestino di sistema, sempre con la conferma di Android.</string>
+    <string name="onboarding_perm_granted">Accesso concesso</string>
+    <string name="onboarding_manage_title">Preferiti nella tua galleria</string>
+    <string name="onboarding_manage_body">Scorri verso l’alto per contrassegnare una foto come preferita. Perché venga aggiunta subito anche ai preferiti della galleria del telefono — senza una finestra ogni volta — Whittle ha bisogno dell’autorizzazione più ampia «Gestione dei contenuti multimediali», che gli consente di modificare i file senza chiedere. È facoltativo: Whittle funziona anche senza i preferiti.</string>
+    <string name="onboarding_manage_granted">Preferiti attivi</string>
+    <string name="onboarding_manage_grant">Concedi autorizzazione</string>
+    <string name="onboarding_manage_skip">Usa senza preferiti</string>
+    <string name="full_onboarding_title">Benvenuto in Whittle Full</string>
+    <string name="full_onboarding_tagline">Scorri la tua galleria: ogni gesto agisce subito.</string>
+    <string name="full_gesture_trash">Scorri a sinistra → cestino di sistema</string>
+    <string name="full_gesture_skip">Scorri a destra → salta (mantieni)</string>
+    <string name="full_onboarding_grant_body">Whittle Full ha bisogno dell’autorizzazione «Gestione dei contenuti multimediali» perché i gesti agiscano subito sulla tua galleria, senza finestre di conferma.</string>
+    <string name="full_get_started">Inizia</string>
+    <string name="full_trash_title">Cestino</string>
+    <string name="full_trash_restore">Ripristina</string>
+    <string name="full_trash_delete">Elimina definitivamente</string>
+    <string name="full_trash_restore_all">Ripristina tutto</string>
+    <string name="full_trash_restore_confirm_title">Ripristinare tutto?</string>
+    <string name="full_trash_restore_confirm_body">Tutti gli elementi nel cestino torneranno nella tua galleria.</string>
+    <string name="full_trash_restore_n">Ripristina %1$d</string>
+    <string name="full_trash_delete_n">Elimina %1$d</string>
+    <string name="full_trash_empty">Svuota il cestino</string>
+    <string name="full_trash_empty_title">Il cestino è vuoto</string>
+    <string name="full_trash_empty_body">Le foto che scorri a sinistra finiscono nel cestino di sistema. Ripristinale qui oppure eliminale definitivamente.</string>
+    <string name="full_dock_trash">Cestino</string>
+    <string name="settings_favorites">Preferiti della galleria</string>
+    <string name="settings_favorites_on">Attivo · scorrere verso l’alto aggiunge la foto ai preferiti della galleria</string>
+    <string name="settings_favorites_off">Non attivo · tocca per attivare (richiede Gestione dei contenuti multimediali)</string>
 </resources>

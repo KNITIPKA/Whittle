@@ -11,7 +11,6 @@
     <string name="action_show_sizes">Größen anzeigen</string>
     <string name="action_hide_sizes">Größen ausblenden</string>
     <string name="menu_show_sizes">Größen anzeigen</string>
-    <string name="menu_only_unsorted">Nur Unsortierte</string>
 
     <!-- Onboarding -->
     <string name="onboarding_welcome">Willkommen bei Whittle</string>
@@ -170,4 +169,47 @@
         <item quantity="one">%d Element</item>
         <item quantity="other">%d Elemente</item>
     </plurals>
+    <string name="jxl_cache_clear_title">Cache leeren</string>
+    <string name="jxl_cache_clear_sub">Gespeicherte JPEG-XL-Vorschauen löschen. Sie werden bei Bedarf neu dekodiert.</string>
+    <string name="cd_hide_sorted">Sortierte ausblenden</string>
+    <string name="cd_show_sorted">Sortierte einblenden</string>
+    <string name="album_remaining_of">Noch %1$d von %2$d</string>
+    <string name="album_all_sorted">Alles sortiert</string>
+    <string name="action_cancel">Abbrechen</string>
+    <string name="confirm_delete_title">Endgültig löschen?</string>
+    <string name="confirm_delete_message">Diese Fotos und Videos werden endgültig gelöscht. Das lässt sich nicht rückgängig machen.</string>
+    <string name="confirm_delete_action">Löschen</string>
+    <string name="confirm_trash_title">In den Papierkorb verschieben?</string>
+    <string name="confirm_trash_message">Diese Fotos und Videos wandern in den Papierkorb des Systems, aus dem du sie etwa 30 Tage lang wiederherstellen kannst.</string>
+    <string name="confirm_trash_action">In den Papierkorb</string>
+    <string name="onboarding_continue">Weiter</string>
+    <string name="onboarding_perm_title">Zugriff auf deine Fotos</string>
+    <string name="onboarding_perm_body">Whittle braucht Zugriff auf deine Fotos und Videos, um sie anzuzeigen — und um sie zu löschen oder in den Papierkorb des Systems zu verschieben, immer mit Androids eigener Bestätigung.</string>
+    <string name="onboarding_perm_granted">Zugriff erteilt</string>
+    <string name="onboarding_manage_title">Favoriten in deiner Galerie</string>
+    <string name="onboarding_manage_body">Wische nach oben, um ein Foto als Favorit zu markieren. Damit es sofort auch in den Favoriten deiner Galerie landet — ohne jedes Mal nachzufragen — braucht Whittle die weitergehende Berechtigung „Medienverwaltung“, mit der es Medien ohne Rückfrage ändern darf. Das ist optional: Whittle funktioniert auch ohne Favoriten.</string>
+    <string name="onboarding_manage_granted">Favoriten aktiviert</string>
+    <string name="onboarding_manage_grant">Berechtigung erteilen</string>
+    <string name="onboarding_manage_skip">Ohne Favoriten nutzen</string>
+    <string name="full_onboarding_title">Willkommen bei Whittle Full</string>
+    <string name="full_onboarding_tagline">Wische durch deine Galerie — jeder Wisch wirkt sofort.</string>
+    <string name="full_gesture_trash">Nach links → Papierkorb</string>
+    <string name="full_gesture_skip">Nach rechts → überspringen (behalten)</string>
+    <string name="full_onboarding_grant_body">Whittle Full braucht die Berechtigung „Medienverwaltung“, damit Wischgesten sofort auf deine Galerie wirken, ohne Bestätigungsfenster.</string>
+    <string name="full_get_started">Los geht’s</string>
+    <string name="full_trash_title">Papierkorb</string>
+    <string name="full_trash_restore">Wiederherstellen</string>
+    <string name="full_trash_delete">Endgültig löschen</string>
+    <string name="full_trash_restore_all">Alle wiederherstellen</string>
+    <string name="full_trash_restore_confirm_title">Alles wiederherstellen?</string>
+    <string name="full_trash_restore_confirm_body">Alle Elemente im Papierkorb kehren in deine Galerie zurück.</string>
+    <string name="full_trash_restore_n">%1$d wiederherstellen</string>
+    <string name="full_trash_delete_n">%1$d löschen</string>
+    <string name="full_trash_empty">Papierkorb leeren</string>
+    <string name="full_trash_empty_title">Papierkorb ist leer</string>
+    <string name="full_trash_empty_body">Fotos, die du nach links wischst, landen im Papierkorb des Systems. Stelle sie hier wieder her oder lösche sie endgültig.</string>
+    <string name="full_dock_trash">Papierkorb</string>
+    <string name="settings_favorites">Galerie-Favoriten</string>
+    <string name="settings_favorites_on">An · Wischen nach oben markiert Fotos auch in deiner Galerie</string>
+    <string name="settings_favorites_off">Aus · zum Aktivieren tippen (braucht Medienverwaltung)</string>
 </resources>

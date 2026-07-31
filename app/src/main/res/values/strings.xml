@@ -19,7 +19,6 @@
     <string name="action_show_sizes">Show sizes</string>
     <string name="action_hide_sizes">Hide sizes</string>
     <string name="menu_show_sizes">Show sizes</string>
-    <string name="menu_only_unsorted">Only unsorted</string>
 
     <!-- Onboarding -->
     <string name="onboarding_welcome">Welcome to Whittle</string>
@@ -89,6 +88,8 @@
     <string name="jxl_enable_sub">Decode and display .jxl photos</string>
     <string name="jxl_cache_title">Preview cache</string>
     <string name="jxl_cache_sub">Each photo is decoded only once, then served from this cache</string>
+    <string name="jxl_cache_clear_title">Clear cache</string>
+    <string name="jxl_cache_clear_sub">Delete stored JPEG XL previews. They decode again when needed.</string>
     <string name="jxl_disabled_hint">To view this photo, enable JPEG XL support in Settings</string>
     <string name="date_today">Today</string>
     <string name="date_yesterday">Yesterday</string>
@@ -212,4 +213,8 @@
         <item quantity="one">%d item</item>
         <item quantity="other">%d items</item>
     </plurals>
+    <string name="cd_hide_sorted">Hide sorted photos</string>
+    <string name="cd_show_sorted">Show sorted photos</string>
+    <string name="album_remaining_of">%1$d of %2$d left</string>
+    <string name="album_all_sorted">All sorted</string>
 </resources>

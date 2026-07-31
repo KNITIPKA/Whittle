@@ -2,7 +2,9 @@ package com.sift.photos.ui
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +20,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,8 +59,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import android.graphics.Bitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
+import coil3.request.ImageRequest
+import coil3.request.bitmapConfig
+import coil3.size.Size
 import com.sift.photos.R
 import com.sift.photos.SiftViewModel
 import com.sift.photos.data.MediaFilter
@@ -64,7 +75,7 @@ import com.sift.photos.data.SortOrder
 import com.sift.photos.theme.Motion
 import com.sift.photos.theme.SiftShapeScale
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun BinScreen(
     viewModel: SiftViewModel,
@@ -146,7 +157,14 @@ fun BinScreen(
                     videos = ui.markedVideos,
                     sizeLabel = formatSize(ui.markedBytes),
                 )
+    // Pre-compose roughly two screenfuls beyond the viewport in each direction (the default is
+    // about one item), so tiles start loading their thumbnails well before they scroll into view.
+                val binCacheWindow = remember { LazyLayoutCacheWindow(ahead = 220.dp, behind = 120.dp) }
+                val binGridState = rememberLazyGridState(cacheWindow = binCacheWindow)
+                val binScrolling by remember { derivedStateOf { binGridState.isScrollInProgress } }
+                val binFadeOutSpec = if (binScrolling) null else remember { spring<Float>() }
                 LazyVerticalGrid(
+                    state = binGridState,
                     columns = GridCells.Adaptive(minSize = 108.dp),
                     contentPadding = PaddingValues(
                         start = 16.dp,
@@ -164,7 +182,7 @@ fun BinScreen(
                             onClick = { onOpenItem(item) },
                             onRestore = { viewModel.restoreFromBin(item) },
                             // Restoring one item glides the rest into the gap.
-                            modifier = Modifier.animateItem(),
+                            modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = binFadeOutSpec),
                         )
                     }
                 }
@@ -236,8 +254,18 @@ private fun BinThumb(item: MediaItem, onClick: () -> Unit, onRestore: () -> Unit
             // Pulses until the thumbnail arrives (see LoadingPulse).
             var thumbLoaded by remember { mutableStateOf(false) }
             LoadingPulse(visible = !thumbLoaded, modifier = Modifier.matchParentSize())
+            val context = LocalContext.current
+            val density = LocalDensity.current.density
+            val thumbPx = remember(density) { (120 * density).toInt().coerceIn(360, 1080) }
+            val request = remember(item.uri, thumbPx) {
+                ImageRequest.Builder(context)
+                    .data(item.uri)
+                    .size(Size(thumbPx, thumbPx))
+                    .bitmapConfig(Bitmap.Config.RGB_565)
+                    .build()
+            }
             AsyncImage(
-                model = item.uri,
+                model = request,
                 contentDescription = item.displayName,
                 contentScale = ContentScale.Crop,
                 onState = { state ->

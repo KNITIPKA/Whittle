@@ -2,6 +2,7 @@ package com.sift.photos
 
 import android.app.Application
 import android.content.IntentSender
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.lifecycle.AndroidViewModel
@@ -13,6 +14,8 @@ import com.sift.photos.data.AlbumKind
 import com.sift.photos.data.AppSettings
 import com.sift.photos.data.MediaFilter
 import com.sift.photos.data.MediaItem
+import com.sift.photos.data.MediaOpBatcher
+import com.sift.photos.data.OpType
 import com.sift.photos.data.MediaStoreRepository
 import com.sift.photos.data.SettingsStore
 import com.sift.photos.image.JxlSupport
@@ -23,11 +26,13 @@ import coil3.request.ImageRequest
 import coil3.size.Size
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -36,6 +41,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Immutable UI state for the whole app. */
+@Immutable
 data class SiftUiState(
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,
@@ -90,6 +96,7 @@ data class SiftUiState(
 /** A destructive action awaiting the user's confirmation in an in-app dialog. Only used when
  *  MANAGE_MEDIA is granted (which otherwise makes the system delete/trash request skip its own
  *  confirmation); without it the system dialog is the confirmation and this is never shown. */
+@Immutable
 data class ConfirmRequest(val permanent: Boolean, val count: Int, val sizeBytes: Long)
 
 private data class SwipeRecord(
@@ -103,8 +110,6 @@ private data class SwipeRecord(
     val wasKept: Boolean = false,
     val wasFavorited: Boolean = false,
 )
-
-private enum class OpType { Delete, Trash, Untrash, Favorite, Unfavorite }
 
 /** How the system-trash viewer orders its grid. Lives at file scope (and the current choice in
  *  the ViewModel) so it's shared by the grid and its full-screen viewer, and survives navigation
@@ -164,6 +169,21 @@ class SiftViewModel(app: Application) : AndroidViewModel(app) {
     // dialog returns, instead of the second silently overwriting the first's pending ids.
     private val pendingOps = ArrayDeque<PendingOp>()
 
+    // --- Batched system media ops (the fix for the "moving item to trash" screen) ---
+    //
+    // Every MediaStore request has to be launched as an IntentSender, which starts MediaProvider's
+    // own activity. Even with MANAGE_MEDIA granted (so it needs no confirmation from the user) that
+    // activity still appears, and firing one PER SWIPE meant a progress panel kept flashing over
+    // the deck mid-sort — the single most disruptive thing about fast sorting.
+    //
+    // So swipe-driven ops (trash on swipe-left, favourite on swipe-up, and their undos) are
+    // collected here and sent as ONE request per type, a couple of seconds after the user stops
+    // swiping — or immediately when they leave the deck / background the app. Deliberate bulk
+    // actions (the bin's delete, the trash viewer's restore) still go straight out, because there
+    // the user is waiting on the result.
+    private val opBatcher = MediaOpBatcher()
+    private var batchFlushJob: Job? = null
+
     // A delete/trash awaiting in-app confirmation (only when MANAGE_MEDIA is granted, see below).
     private val _confirmRequest = MutableStateFlow<ConfirmRequest?>(null)
     val confirmRequest = _confirmRequest.asStateFlow()
@@ -183,27 +203,56 @@ class SiftViewModel(app: Application) : AndroidViewModel(app) {
     // overwriting the saved bin before we've had a chance to read it back.
     private var binRestored = false
 
+    companion object {
+        private var instance: SiftViewModel? = null
+        fun getExistingInstance(): SiftViewModel? = instance
+
+        /**
+         * How long after the last swipe the queued system trash/favourite requests are sent.
+         * Long enough that a normal sorting run never triggers one mid-flow, short enough that
+         * the system gallery stays roughly in step with what the user just did.
+         */
+        internal const val BATCH_FLUSH_DELAY_MS = 2_500L
+    }
+
     init {
+        instance = this
         // Persist the bin (the IDs marked for deletion) whenever it changes, so it survives the
         // app being closed. Nothing is ever deleted from this — removal only happens through the
         // system delete dialog.
+        // Debounced (300ms) and offloaded to Dispatchers.IO: rapid card swipes fire many state
+        // updates per second; converting large Set<Long> → Set<String> on the main thread between
+        // each swipe causes preventable jank. The debounce batches rapid swipes into a single
+        // write, and the IO dispatcher keeps the conversion + SharedPreferences.apply() off the
+        // UI thread entirely.
+        // Order matters here. This used to map the mark lists into HashSets BEFORE debouncing, so a
+        // rapid swipe burst rebuilt two O(n) sets per emission on the main dispatcher — the exact
+        // opposite of the intent. Debounce first on the cheap identity of the three collections
+        // (they are replaced wholesale on every change, so reference comparison is a sound change
+        // signal), then do the mapping and the write once, off the main thread.
+        @OptIn(FlowPreview::class)
         viewModelScope.launch {
-            state.map {
-                Triple(
-                    it.marked.mapTo(HashSet()) { m -> m.id },
-                    it.kept,
-                    it.favorited.mapTo(HashSet()) { f -> f.id },
-                )
-            }
-                .distinctUntilChanged()
-                .collect { (markedIds, keptIds, favIds) ->
+            state.map { Triple(it.marked, it.kept, it.favorited) }
+                .distinctUntilChanged { a, b ->
+                    a.first === b.first && a.second === b.second && a.third === b.third
+                }
+                .debounce(300)
+                .collect { (marked, kept, favorited) ->
                     if (binRestored) {
-                        settingsStore.saveMarkedIds(markedIds)
-                        settingsStore.saveKeptIds(keptIds)
-                        settingsStore.saveFavoritedIds(favIds)
+                        withContext(Dispatchers.IO) {
+                            settingsStore.saveMarkedIds(marked.mapTo(HashSet()) { it.id })
+                            settingsStore.saveKeptIds(kept)
+                            settingsStore.saveFavoritedIds(favorited.mapTo(HashSet()) { it.id })
+                        }
                     }
                 }
         }
+    }
+
+    override fun onCleared() {
+        flushPendingMediaOps()
+        super.onCleared()
+        if (instance == this) instance = null
     }
 
     // --- Library ---
@@ -256,20 +305,23 @@ class SiftViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun warmJxlThumbnails(media: List<MediaItem>) {
         if (!_settings.value.jxlEnabled) return
-        val jxl = media.filter { it.displayName.endsWith(".jxl", ignoreCase = true) }
+        val jxl = media.filter { it.isJxl }
         if (jxl.isEmpty()) return
         jxlWarmJob?.cancel()
         jxlWarmJob = viewModelScope.launch(Dispatchers.IO) {
             val app = getApplication<Application>()
             val loader = SingletonImageLoader.get(app)
-            // One at a time, newest first — the same order the user sees when they open a
-            // grid. Any size above the fetcher's thumbnail threshold routes to the full-photo
-            // decode path, which decodes once at the image's own native resolution (capped)
-            // and derives the grid thumbnail from it — so this single request fills BOTH
-            // cache tiers. The warmer always yields to decodes the user triggered by
-            // actually looking at something.
             for (item in jxl) {
                 if (!isActive) break
+
+                // Fast check: skip anything whose thumbnail (or anim marker) already exists.
+                val id = item.uri.lastPathSegment
+                if (id != null) {
+                    val thumbFile = java.io.File(java.io.File(app.cacheDir, "jxl_thumbs"), "$id.jpg")
+                    val animFile = java.io.File(java.io.File(app.cacheDir, "jxl_previews"), "$id.anim")
+                    if (thumbFile.exists() || animFile.exists()) continue
+                }
+
                 while (jxlDecodeBusy) {
                     delay(400)
                     if (!isActive) return@launch
@@ -277,8 +329,14 @@ class SiftViewModel(app: Application) : AndroidViewModel(app) {
                 loader.execute(
                     ImageRequest.Builder(app)
                         .data(item.uri)
-                        .size(Size(1280, 1280))
-                        // Fill the disk cache without churning the in-memory one.
+                        // THUMBNAIL size, not 1280px. This sweep runs over the entire library, so
+                        // asking for a full-size preview meant writing a screen-sized JPEG for every
+                        // JPEG XL photo on the device — which filled the preview tier to its cap by
+                        // design and was the main reason the cache "went to the sky" on JXL
+                        // libraries. A 512px thumb is ~30KB and is all a grid ever shows; the
+                        // full-size preview is written lazily, only for photos actually opened.
+                        .size(Size(512, 512))
+                        // Fill the disk tier without churning the in-memory cache.
                         .memoryCachePolicy(CachePolicy.DISABLED)
                         .build(),
                 )
@@ -328,23 +386,65 @@ class SiftViewModel(app: Application) : AndroidViewModel(app) {
         if (BuildConfig.IS_FULL) loadTrashedItems()
     }
 
+    /** Every id carrying a planning mark: binned, kept or favourited — i.e. already decided. */
+    private fun sortedIds(): Set<Long> {
+        val s = _state.value
+        val ids = HashSet<Long>(s.marked.size + s.kept.size + s.favorited.size)
+        s.marked.mapTo(ids) { it.id }
+        ids += s.kept
+        s.favorited.mapTo(ids) { it.id }
+        return ids
+    }
+
+    /**
+     * How many photos in each album are still undecided, keyed by album id (plus [Album.ALL_ID]
+     * for the whole library). Shown on the home screen as "12 of 284" with a progress bar: the
+     * user's goal is to drive every one of these to zero.
+     *
+     * A single pass over the library, deliberately NOT a rebuild of the album grouping — this is
+     * recomputed whenever a mark changes, so it has to stay cheap.
+     */
+    fun unsortedCountByAlbum(): Map<Long, Int> {
+        val s = _state.value
+        val ids = sortedIds()
+        // Seeded with a zero for every album, because an album with nothing left produces no
+        // entries below — and a missing entry is indistinguishable from "not computed yet", which
+        // is exactly why a finished album showed no progress at all instead of showing 100%.
+        val counts = HashMap<Long, Int>(s.albums.size * 2)
+        for (album in s.albums) counts[album.id] = 0
+        var total = 0
+        for (item in filteredMedia(s.allMedia, _settings.value.mediaFilter)) {
+            if (ids.contains(item.id)) continue
+            counts[item.bucketId] = (counts[item.bucketId] ?: 0) + 1
+            total++
+        }
+        counts[Album.ALL_ID] = total
+        return counts
+    }
+
+    /** [mediaForAlbum] with already-sorted photos dropped, matching what the grid shows. */
+    fun unsortedMediaForAlbum(album: Album): List<MediaItem> {
+        val ids = sortedIds()
+        val media = mediaForAlbum(album)
+        return if (ids.isEmpty()) media else media.filterNot { ids.contains(it.id) }
+    }
+
     fun mediaForAlbum(album: Album): List<MediaItem> {
         val media = filteredMedia(_state.value.allMedia, _settings.value.mediaFilter)
         return if (album.isAll) media else media.filter { it.bucketId == album.id }
     }
 
-    /** Whether [album] has any media under the current filter. Short-circuits and allocates
-     *  nothing — cheap enough to call from composition (unlike materialising [mediaForAlbum]). */
+    @Volatile
+    private var cachedAlbumPresenceSet: Set<Long> = emptySet()
+
+    /** Whether [album] has any media under the current filter. Uses memoized lookup set updated
+     *  on background dispatchers to avoid linear main-thread scans over allMedia. */
     fun hasMediaForAlbum(album: Album): Boolean {
-        val filter = _settings.value.mediaFilter
-        return _state.value.allMedia.any { item ->
-            val matchesFilter = when (filter) {
-                MediaFilter.All -> true
-                MediaFilter.PhotosOnly -> !item.isVideo
-                MediaFilter.VideosOnly -> item.isVideo
-            }
-            matchesFilter && (album.isAll || item.bucketId == album.id)
+        val presence = cachedAlbumPresenceSet
+        if (presence.isNotEmpty()) {
+            return presence.contains(album.id)
         }
+        return _state.value.albums.any { it.id == album.id && it.count > 0 }
     }
 
     /** The synthetic "All media" album for the current filter, if any media exists. */
@@ -393,12 +493,18 @@ class SiftViewModel(app: Application) : AndroidViewModel(app) {
         if (!_favoritesEnabled.value) return
         // Hot path: most swipes touch no favourite at all — skip the set allocation + diff.
         if (before.isEmpty() && after.isEmpty()) return
+        // Nothing moved: the state update replaced neither list, so there is no diff to compute.
+        // Without this, every swipe on a library with favourites paid for two HashSets and two
+        // filtered copies of the whole favourite list just to discover nothing had changed.
+        if (before === after) return
         val beforeIds = before.mapTo(HashSet()) { it.id }
         val afterIds = after.mapTo(HashSet()) { it.id }
         val added = after.filterNot { beforeIds.contains(it.id) }
         val removed = before.filterNot { afterIds.contains(it.id) }
-        if (added.isNotEmpty()) emitMediaOp(OpType.Favorite, added)
-        if (removed.isNotEmpty()) emitMediaOp(OpType.Unfavorite, removed)
+        // Batched, not launched immediately: a swipe-up used to start a system request (and so a
+        // visible system activity) per favourite.
+        if (added.isNotEmpty()) enqueueMediaOp(OpType.Favorite, added)
+        if (removed.isNotEmpty()) enqueueMediaOp(OpType.Unfavorite, removed)
     }
 
     fun keepTop() {
@@ -409,9 +515,9 @@ class SiftViewModel(app: Application) : AndroidViewModel(app) {
             it.copy(
                 currentIndex = it.currentIndex + 1,
                 keptCount = it.keptCount + 1,
-                kept = it.kept + item.id,
-                marked = it.marked.filterNot { m -> m.id == item.id },
-                favorited = it.favorited.filterNot { f -> f.id == item.id },
+                kept = it.kept.withId(item.id),
+                marked = it.marked.withoutId(item.id),
+                favorited = it.favorited.withoutId(item.id),
                 lastUndoDx = 0, lastUndoDy = 0, returnDx = 1, returnDy = 0, historyCount = history.size,
             )
         }
@@ -427,8 +533,8 @@ class SiftViewModel(app: Application) : AndroidViewModel(app) {
             it.copy(
                 currentIndex = it.currentIndex + 1,
                 marked = it.marked + item,
-                kept = it.kept - item.id,
-                favorited = it.favorited.filterNot { f -> f.id == item.id },
+                kept = it.kept.withoutId(item.id),
+                favorited = it.favorited.withoutId(item.id),
                 lastUndoDx = 0, lastUndoDy = 0, returnDx = -1, returnDy = 0, historyCount = history.size,
             )
         }
@@ -447,8 +553,8 @@ class SiftViewModel(app: Application) : AndroidViewModel(app) {
                 currentIndex = it.currentIndex + 1,
                 keptCount = it.keptCount + 1,
                 favorited = if (alreadyFav) it.favorited else it.favorited + item,
-                kept = it.kept - item.id,
-                marked = it.marked.filterNot { m -> m.id == item.id },
+                kept = it.kept.withoutId(item.id),
+                marked = it.marked.withoutId(item.id),
                 lastUndoDx = 0, lastUndoDy = 0, returnDx = 0, returnDy = -1, historyCount = history.size,
             )
         }
@@ -471,7 +577,9 @@ class SiftViewModel(app: Application) : AndroidViewModel(app) {
                 lastUndoDx = 0, lastUndoDy = 0, returnDx = -1, returnDy = 0, historyCount = history.size,
             )
         }
-        emitMediaOp(OpType.Trash, listOf(item), reconcile = false)
+        // Queued, not launched now. Swiping left used to fire a system trash request per card,
+        // which is what put the "moving item to trash" panel over the deck mid-sort.
+        enqueueMediaOp(OpType.Trash, listOf(item))
     }
 
     /** Full undo: step back one card, restore the card's prior keep/favourite mark (via the shared
@@ -492,16 +600,21 @@ class SiftViewModel(app: Application) : AndroidViewModel(app) {
         }
         // Mirror favourite add/remove to the system gallery (e.g. undoing a swipe-up un-favourites).
         syncFavoriteChange(beforeFav, _state.value.favorited)
-        // A left-swipe (marked) trashed the photo for real — pull it back out of the system trash.
+        // A left-swipe (marked) sent the photo to the system trash — pull it back out. If it is
+        // still sitting in the un-flushed batch this cancels the trash outright, so a quick undo
+        // costs nothing and the system is never told anything happened.
         if (record.marked) {
             sessionTrashedIds.remove(record.item.id)
-            emitMediaOp(OpType.Untrash, listOf(record.item), reconcile = false)
+            enqueueMediaOp(OpType.Untrash, listOf(record.item))
         }
     }
 
     /** Drop the items trashed this Full session out of the cached library and rebuild albums —
      *  done once when leaving the deck, instead of on every swipe. */
     fun endDeckSession() {
+        // Leaving the deck: get every queued trash/favourite out to the system now, while the
+        // navigation animation covers the (task-behind) system request.
+        flushPendingMediaOps()
         if (sessionTrashedIds.isEmpty()) return
         val ids = sessionTrashedIds.toHashSet()
         sessionTrashedIds.clear()
@@ -513,16 +626,14 @@ class SiftViewModel(app: Application) : AndroidViewModel(app) {
                 favorited = s.favorited.filterNot { ids.contains(it.id) },
             )
         }
-        viewModelScope.launch {
-            val newAlbums = withContext(Dispatchers.Default) {
-                buildAlbums(filteredMedia(_state.value.allMedia, _settings.value.mediaFilter))
-            }
+        viewModelScope.launch(Dispatchers.Default) {
+            val newAlbums = buildAlbums(filteredMedia(_state.value.allMedia, _settings.value.mediaFilter))
             _state.update { s ->
                 s.copy(albums = newAlbums, activeAlbum = s.activeAlbum?.let { a -> newAlbums.find { it.id == a.id } } ?: s.activeAlbum)
             }
+            // Refresh the trash list so the home dock's count reflects what we just trashed.
+            loadTrashedItems()
         }
-        // Refresh the trash list so the home dock's count reflects what we just trashed.
-        loadTrashedItems()
     }
 
     /** The inverse of a swipe: clear the mark this swipe applied and re-apply whatever single
@@ -530,9 +641,9 @@ class SiftViewModel(app: Application) : AndroidViewModel(app) {
      *  bin mark (and re-favouriting an already-favourited photo then undoing keeps the favourite). */
     private fun SiftUiState.restoredBy(record: SwipeRecord, backIndex: Int): SiftUiState {
         val id = record.item.id
-        val baseMarked = marked.filterNot { it.id == id }
-        val baseKept = kept - id
-        val baseFavorited = favorited.filterNot { it.id == id }
+        val baseMarked = marked.withoutId(id)
+        val baseKept = kept.withoutId(id)
+        val baseFavorited = favorited.withoutId(id)
         // keepTop/favoriteTop bumped keptCount; markTop did not — reverse exactly that.
         val keptDelta = if (record.kept || record.favorited) -1 else 0
         return copy(
@@ -635,9 +746,9 @@ class SiftViewModel(app: Application) : AndroidViewModel(app) {
         val beforeFav = _state.value.favorited
         _state.update { s ->
             s.copy(
-                marked = s.marked.filterNot { it.id == item.id },
-                kept = s.kept - item.id,
-                favorited = s.favorited.filterNot { f -> f.id == item.id },
+                marked = s.marked.withoutId(item.id),
+                kept = s.kept.withoutId(item.id),
+                favorited = s.favorited.withoutId(item.id),
                 historyCount = history.size
             )
         }
@@ -686,6 +797,9 @@ class SiftViewModel(app: Application) : AndroidViewModel(app) {
         // Full has no app bin: the "delete" multi-select action trashes the selection to the
         // system trash directly (where the bin viewer can restore or delete it for good).
         if (BuildConfig.IS_FULL) {
+            // A deliberate bulk action: send any queued swipe ops first so the two can't race,
+            // then launch this one straight away (the user is waiting on it).
+            flushPendingMediaOps()
             val targets = selectionTargets()
             _state.update { it.copy(selectedIds = emptySet(), selectedAlbumIds = emptySet()) }
             emitMediaOp(OpType.Trash, targets, reconcile = true)
@@ -742,6 +856,42 @@ class SiftViewModel(app: Application) : AndroidViewModel(app) {
 
     fun trashItem(item: MediaItem) = requestRemoval(OpType.Trash, listOf(item))
     fun deleteItem(item: MediaItem) = requestRemoval(OpType.Delete, listOf(item))
+
+    /**
+     * Queue a swipe-driven op instead of launching it right away. Ops accumulate per type and are
+     * sent as one batch by [flushPendingMediaOps].
+     *
+     * An op and its exact inverse cancel each other out, so undoing a swipe inside the flush
+     * window costs nothing at all — the system never sees either half. That is what makes undo
+     * instant now: it used to launch a whole second "restoring from trash" request per undo.
+     */
+    private fun enqueueMediaOp(type: OpType, items: List<MediaItem>) {
+        opBatcher.enqueue(type, items)
+        scheduleBatchFlush()
+    }
+
+    private fun scheduleBatchFlush() {
+        batchFlushJob?.cancel()
+        if (opBatcher.isEmpty) {
+            batchFlushJob = null
+            return
+        }
+        batchFlushJob = viewModelScope.launch {
+            delay(BATCH_FLUSH_DELAY_MS)
+            flushPendingMediaOps()
+        }
+    }
+
+    /**
+     * Send every queued swipe-driven op now. Called when the flush timer expires, when the user
+     * leaves the deck, and when the app is backgrounded (so nothing is lost if the process dies).
+     * Safe to call at any time, including when there is nothing queued.
+     */
+    fun flushPendingMediaOps() {
+        batchFlushJob?.cancel()
+        batchFlushJob = null
+        for ((type, items) in opBatcher.drain()) emitMediaOp(type, items, reconcile = false)
+    }
 
     /** Builds the system request for [items] of the given [type] and emits it for the UI to launch. */
     private fun emitMediaOp(type: OpType, items: List<MediaItem>, reconcile: Boolean = true) {
@@ -819,6 +969,7 @@ class SiftViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun requestRemoval(type: OpType, items: List<MediaItem>) {
         if (items.isEmpty()) return
+        flushPendingMediaOps()
         if (_favoritesEnabled.value) {
             pendingRemovalType = type
             pendingRemovalItems = items
@@ -851,12 +1002,19 @@ class SiftViewModel(app: Application) : AndroidViewModel(app) {
         // Dequeue this dialog's own batch (FIFO matches the order the dialogs were launched).
         val op = pendingOps.removeFirstOrNull() ?: return
         if (!success || op.ids.isEmpty()) return
+
         // Favourite ops only flip the system gallery flag; the in-app yellow mark was already
         // applied optimistically, and nothing leaves the library — so there's nothing to reconcile.
         if (op.type == OpType.Favorite || op.type == OpType.Unfavorite) return
-        // Optimistic ops (Full's per-swipe trash/untrash) keep their own deck/history state and
-        // must NOT have their history pruned or the library rebuilt here.
-        if (!op.reconcile) return
+        // Optimistic ops (Full's batched trash/untrash) keep their own deck/history state and must
+        // NOT have their history pruned or the library rebuilt here. They do move items in or out
+        // of the system trash though, so re-read it — that's what the home dock's count shows.
+        if (!op.reconcile) {
+            if (BuildConfig.IS_FULL && (op.type == OpType.Trash || op.type == OpType.Untrash)) {
+                loadTrashedItems()
+            }
+            return
+        }
         val ids = op.ids.toHashSet()
         history.removeAll { ids.contains(it.item.id) }
         viewModelScope.launch {
@@ -912,6 +1070,7 @@ class SiftViewModel(app: Application) : AndroidViewModel(app) {
     /** Restore photos from the system trash back into the gallery (silent with MANAGE_MEDIA). */
     fun restoreFromSystemTrash(items: List<MediaItem>) {
         if (items.isEmpty()) return
+        flushPendingMediaOps()
         val ids = items.mapTo(HashSet()) { it.id }
         _trashedItems.update { list -> list.filterNot { ids.contains(it.id) } }
         trashDirty = true
@@ -921,6 +1080,7 @@ class SiftViewModel(app: Application) : AndroidViewModel(app) {
     /** Permanently delete photos straight from the system trash (silent with MANAGE_MEDIA). */
     fun deleteFromSystemTrash(items: List<MediaItem>) {
         if (items.isEmpty()) return
+        flushPendingMediaOps()
         val ids = items.mapTo(HashSet()) { it.id }
         _trashedItems.update { list -> list.filterNot { ids.contains(it.id) } }
         trashDirty = true
@@ -988,58 +1148,127 @@ class SiftViewModel(app: Application) : AndroidViewModel(app) {
 
     // --- Helpers ---
 
+    /**
+     * Remove the item with [id], returning **this same list** when it isn't present.
+     *
+     * Every swipe clears the other two marks from the photo it touched, and `filterNot` always
+     * allocates a fresh list — so a keep-swipe copied the entire favourite list (and vice versa)
+     * even though, almost always, nothing was there to remove. Preserving identity in the common
+     * case makes those copies disappear and lets [syncFavoriteChange] skip its diff entirely.
+     */
+    private fun List<MediaItem>.withoutId(id: Long): List<MediaItem> {
+        for (item in this) {
+            if (item.id == id) return filterNot { it.id == id }
+        }
+        return this
+    }
+
+    /** [Set.minus] that keeps the same instance when [id] isn't a member. */
+    private fun Set<Long>.withoutId(id: Long): Set<Long> = if (contains(id)) this - id else this
+
+    /** [Set.plus] that keeps the same instance when [id] is already a member. */
+    private fun Set<Long>.withId(id: Long): Set<Long> = if (contains(id)) this else this + id
+
     private fun filteredMedia(media: List<MediaItem>, filter: MediaFilter): List<MediaItem> = when (filter) {
         MediaFilter.All -> media
         MediaFilter.PhotosOnly -> media.filter { !it.isVideo }
         MediaFilter.VideosOnly -> media.filter { it.isVideo }
     }
 
-    private fun buildAlbums(media: List<MediaItem>): List<Album> {
-        if (media.isEmpty()) return emptyList()
-        val byBucket = LinkedHashMap<Long, MutableList<MediaItem>>()
-        for (item in media) {
-            byBucket.getOrPut(item.bucketId) { ArrayList() }.add(item)
+    /**
+     * [updatePresence] false builds a throwaway view of the albums (see [albumsExcludingSorted])
+     * without disturbing the memoized "does this album have anything in it" lookup, which must
+     * keep describing the real library.
+     */
+    private fun buildAlbums(media: List<MediaItem>, updatePresence: Boolean = true): List<Album> {
+        if (media.isEmpty()) {
+            if (updatePresence) cachedAlbumPresenceSet = emptySet()
+            return emptyList()
         }
-        // [media] is date-descending, so LinkedHashMap iteration order already
-        // ranks buckets by their most-recent item (chronological).
-        val folders = byBucket.map { (id, items) ->
-            val name = items.firstNotNullOfOrNull { it.bucketName?.takeIf(String::isNotBlank) }
-                ?: getApplication<Application>().getString(R.string.album_unknown)
-            val cover = items.first()
+
+        // Single pass over the media list to gather all metadata: bucket IDs, names,
+        // photo/video counts, and total sizes.
+        val stats = LinkedHashMap<Long, AlbumStats>()
+        var totalPhotoCount = 0
+        var totalVideoCount = 0
+        var totalSizeBytes = 0L
+
+        for (item in media) {
+            val s = stats.getOrPut(item.bucketId) {
+                AlbumStats(
+                    name = item.bucketName?.takeIf { it.isNotBlank() },
+                    coverUri = item.uri,
+                    coverIsJxl = item.isJxl
+                )
+            }
+            s.count++
+            if (item.isVideo) {
+                s.videoCount++
+                totalVideoCount++
+            } else {
+                s.photoCount++
+                totalPhotoCount++
+            }
+            s.sizeBytes += item.sizeBytes
+            totalSizeBytes += item.sizeBytes
+        }
+
+        val app = getApplication<Application>()
+        val unknownLabel = app.getString(R.string.album_unknown)
+
+        val folders = stats.map { (id, s) ->
+            val name = s.name ?: unknownLabel
             Album(
                 id = id,
                 name = name,
-                count = items.size,
-                photoCount = items.count { !it.isVideo },
-                videoCount = items.count { it.isVideo },
-                sizeBytes = items.sumOf { it.sizeBytes },
-                coverUri = cover.uri,
-                coverIsJxl = cover.isJxl,
+                count = s.count,
+                photoCount = s.photoCount,
+                videoCount = s.videoCount,
+                sizeBytes = s.sizeBytes,
+                coverUri = s.coverUri,
+                coverIsJxl = s.coverIsJxl,
                 kind = kindFor(name),
             )
         }
+
         val allCover = media.firstOrNull()
         val all = Album(
             id = Album.ALL_ID,
             name = "All media",
             count = media.size,
-            photoCount = media.count { !it.isVideo },
-            videoCount = media.count { it.isVideo },
-            sizeBytes = media.sumOf { it.sizeBytes },
+            photoCount = totalPhotoCount,
+            videoCount = totalVideoCount,
+            sizeBytes = totalSizeBytes,
             coverUri = allCover?.uri,
             coverIsJxl = allCover?.isJxl == true,
             kind = AlbumKind.All,
         )
+
         val camera = folders.filter { it.kind == AlbumKind.Camera }
         val screenshots = folders.filter { it.kind == AlbumKind.Screenshots }
         val others = folders.filter { it.kind == AlbumKind.Folder }
-        return buildList {
+
+        val result = buildList {
             add(all)
             addAll(camera)
             addAll(screenshots)
             addAll(others)
         }
+        if (updatePresence) {
+            cachedAlbumPresenceSet = result.filter { it.count > 0 }.mapTo(HashSet()) { it.id }
+        }
+        return result
     }
+
+    private class AlbumStats(
+        val name: String?,
+        val coverUri: android.net.Uri,
+        val coverIsJxl: Boolean,
+        var count: Int = 0,
+        var photoCount: Int = 0,
+        var videoCount: Int = 0,
+        var sizeBytes: Long = 0L
+    )
 
     private fun kindFor(name: String): AlbumKind = when {
         name.equals("Camera", ignoreCase = true) -> AlbumKind.Camera
