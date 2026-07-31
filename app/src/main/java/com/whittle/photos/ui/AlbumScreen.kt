@@ -154,6 +154,28 @@ internal class ScrubberIndex(
     /** Total grid slots: one header plus its photos, per group. */
     val totalSlots: Int,
 ) {
+    /**
+     * How many grid rows the content occupies at [columns] columns: one row per date header, plus
+     * however many rows that group's photos wrap onto.
+     *
+     * The scrollbar needs this because a grid scrolls in rows, not items. Positioning the thumb by
+     * item index treats a row of three photos as three steps and a full-width date header as one,
+     * so the thumb lurches at every header and quantises in big jumps — worst in a small album,
+     * where one item is a large slice of the whole list.
+     */
+    fun totalRows(columns: Int): Int {
+        if (groupStarts.isEmpty()) return 0
+        val c = columns.coerceAtLeast(1)
+        var rows = 0
+        for (i in groupStarts.indices) {
+            val start = groupStarts[i]
+            val end = if (i + 1 < groupStarts.size) groupStarts[i + 1] else totalSlots
+            val photos = (end - start - 1).coerceAtLeast(0)   // the -1 drops the header slot
+            rows += 1 + (photos + c - 1) / c
+        }
+        return rows
+    }
+
     /** The label for the group containing grid slot [slot]. */
     fun labelAt(slot: Int): String {
         if (groupLabels.isEmpty()) return ""
@@ -548,31 +570,41 @@ private fun BoxScope.DateFastScroller(
     val trackPx = (rootHeightPx - topPx - bottomPx).coerceAtLeast(1f)
     val maxTravel = (trackPx - handleHeightPx).coerceAtLeast(1f)
 
-    val scrollFraction by remember {
+    /**
+     * Where the thumb sits, 0..1, measured in grid ROWS over the actually-scrollable range.
+     *
+     * Two things were wrong before. It counted in item indices, so a row of photos advanced the
+     * thumb three times as fast as a date header and the motion visibly stuttered at every header.
+     * And it divided by the total item count rather than by how far the grid can actually scroll,
+     * so in a short album — where the content is only a screen or two long — the thumb raced the
+     * full height of the track and snapped between a handful of positions.
+     */
+    val scrollFraction by remember(scrubber) {
         derivedStateOf {
-            val visibleItems = state.layoutInfo.visibleItemsInfo
-            if (visibleItems.isEmpty()) {
-                0f
-            } else {
-                val firstItem = visibleItems.first()
-                val totalCount = state.layoutInfo.totalItemsCount
-                if (totalCount <= 1) {
-                    0f
-                } else {
-                    val firstRow = firstItem.row
-                    val nextRowItem = visibleItems.firstOrNull { it.row > firstRow }
-                    val step = if (nextRowItem != null) {
-                        nextRowItem.index - firstItem.index
-                    } else {
-                        val firstRowItemsCount = visibleItems.count { it.row == firstRow }
-                        firstRowItemsCount
-                    }
-                    val itemHeight = firstItem.size.height.toFloat().coerceAtLeast(1f)
-                    val scrollOffset = state.firstVisibleItemScrollOffset.toFloat()
-                    val smoothIndex = firstItem.index + (scrollOffset / itemHeight) * step
-                    (smoothIndex / (totalCount - 1)).coerceIn(0f, 1f)
-                }
-            }
+            val info = state.layoutInfo
+            val visible = info.visibleItemsInfo
+            val viewportHeight = info.viewportSize.height
+            if (visible.isEmpty() || viewportHeight <= 0) return@derivedStateOf 0f
+
+            // Columns, and the height of one photo row, read off the laid-out items. A full-width
+            // date header always reports column 0, so it can't skew the count.
+            val columns = (visible.maxOfOrNull { it.column } ?: 0) + 1
+            val rowHeight = visible
+                .firstOrNull { it.size.width < info.viewportSize.width }
+                ?.size?.height?.toFloat()
+                ?: visible.first().size.height.toFloat()
+            if (rowHeight <= 0f) return@derivedStateOf 0f
+
+            val totalRows = scrubber.totalRows(columns)
+            // How many rows fit on screen — from the viewport, not from the visible-item count,
+            // which flickers by one as a partial row enters or leaves and would jitter the thumb.
+            val viewportRows = viewportHeight / rowHeight
+            val scrollableRows = (totalRows - viewportRows)
+            if (scrollableRows <= 0f) return@derivedStateOf 0f
+
+            val first = visible.first()
+            val withinRow = state.firstVisibleItemScrollOffset / first.size.height.toFloat()
+            ((first.row + withinRow) / scrollableRows).coerceIn(0f, 1f)
         }
     }
     val fractionProvider = remember {

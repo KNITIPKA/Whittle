@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -133,15 +134,30 @@ fun rememberVideoPlaybackState(uri: Uri, soundEnabled: Boolean): VideoPlaybackSt
         state.player.volume = if (soundEnabled) 1f else 0f
     }
 
+    // Playback position, sampled once per frame. It used to be polled on the same 160 ms timer as
+    // everything else, which meant the scrubber advanced roughly six times a second — visible as a
+    // stepping, jerky bar rather than a moving one. `currentPosition` is read off the renderer's
+    // clock and is cheap enough to ask for every frame, and the state write is skipped when the
+    // value hasn't changed, so a paused video costs nothing and recomposes nothing.
+    LaunchedEffect(state) {
+        while (true) {
+            withFrameMillis {
+                if (!state.scrubbing) {
+                    state.positionMs = state.player.currentPosition
+                }
+            }
+        }
+    }
+
+    // Duration and play/pause change rarely, so they stay on a slow timer.
     LaunchedEffect(state) {
         while (true) {
             val duration = state.player.duration
             state.durationMs = if (duration > 0) duration else 0L
             if (!state.scrubbing) {
-                state.positionMs = state.player.currentPosition
                 state.isPlaying = state.player.isPlaying
             }
-            delay(160)
+            delay(200)
         }
     }
 

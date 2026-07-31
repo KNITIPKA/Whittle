@@ -4,6 +4,7 @@ import android.net.TestUri
 import com.whittle.photos.data.MediaItem
 import com.whittle.photos.ui.ScrubberIndex
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
 import java.time.ZoneId
@@ -101,6 +102,51 @@ class ScrubberIndexTest {
 
         assertEquals(first, index.labelAt(-5))
         assertEquals(last, index.labelAt(index.totalSlots + 100))
+    }
+
+    /**
+     * A grid scrolls in rows, so the scrollbar measures in rows. Each date header takes a full row
+     * of its own; the group's photos wrap onto however many rows the column count allows.
+     */
+    @Test
+    fun `total rows counts a header row plus the wrapped photo rows`() {
+        // 4 photos and 1 photo, at 3 columns: (1 header + 2 rows) + (1 header + 1 row) = 5.
+        val index = ScrubberIndex.of(groups(4, 1))
+        assertEquals(5, index.totalRows(columns = 3))
+    }
+
+    @Test
+    fun `total rows follows the column count`() {
+        val g = groups(6)
+        assertEquals("1 header + 6 rows", 7, ScrubberIndex.of(g).totalRows(columns = 1))
+        assertEquals("1 header + 3 rows", 4, ScrubberIndex.of(g).totalRows(columns = 2))
+        assertEquals("1 header + 1 row", 2, ScrubberIndex.of(g).totalRows(columns = 6))
+        assertEquals("1 header + 1 row", 2, ScrubberIndex.of(g).totalRows(columns = 9))
+    }
+
+    @Test
+    fun `total rows never exceeds the slot count and is never below the header count`() {
+        for (sizes in listOf(intArrayOf(1), intArrayOf(1, 1, 1), intArrayOf(7, 2, 30), IntArray(50) { 1 })) {
+            val g = groups(*sizes)
+            val index = ScrubberIndex.of(g)
+            for (columns in 1..5) {
+                val rows = index.totalRows(columns)
+                assertTrue("at least one row per group", rows >= sizes.size)
+                assertTrue("never more rows than slots", rows <= index.totalSlots)
+            }
+        }
+    }
+
+    @Test
+    fun `an empty index has no rows`() {
+        assertEquals(0, ScrubberIndex.Empty.totalRows(columns = 3))
+        assertEquals(0, ScrubberIndex.of(emptyList()).totalRows(columns = 3))
+    }
+
+    @Test
+    fun `a degenerate column count does not divide by zero`() {
+        val index = ScrubberIndex.of(groups(5))
+        assertEquals(index.totalRows(columns = 1), index.totalRows(columns = 0))
     }
 
     @Test
