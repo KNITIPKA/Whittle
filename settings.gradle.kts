@@ -20,6 +20,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Sift"
+rootProject.name = "Whittle"
 include(":app")
 include(":baselineprofile")

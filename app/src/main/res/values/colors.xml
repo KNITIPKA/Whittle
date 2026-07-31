@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Used only as the pre-Compose window background to avoid a launch flash. -->
-    <color name="sift_window_background">#FFFBF8FF</color>
+    <color name="whittle_window_background">#FFFBF8FF</color>
 </resources>

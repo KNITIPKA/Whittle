@@ -14,7 +14,7 @@ plugins {
  * file that the app module bakes into the APK.
  */
 android {
-    namespace = "com.sift.photos.baselineprofile"
+    namespace = "com.whittle.photos.baselineprofile"
     compileSdk = 37
 
     defaultConfig {

@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Sift" parent="@android:style/Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@color/sift_window_background</item>
+    <style name="Theme.Whittle" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/whittle_window_background</item>
         <!-- Launch: a clean, blank system splash (no app-icon flash) in the app's own
              background colour, so the first thing the user sees is the card animation. -->
-        <item name="android:windowSplashScreenBackground">@color/sift_window_background</item>
+        <item name="android:windowSplashScreenBackground">@color/whittle_window_background</item>
         <item name="android:windowSplashScreenAnimatedIcon">@android:color/transparent</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>

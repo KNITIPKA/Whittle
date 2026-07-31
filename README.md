@@ -1,4 +1,4 @@
-# Sift
+# Whittle
 
 A polished, Material 3 (Material You) photo‑sorting app for Android. Swipe through
 your camera roll like a deck of cards — **swipe right to keep, swipe left to bin,
@@ -10,7 +10,7 @@ swipe up to favourite** — then permanently delete the whole marked batch in on
   the card follows your finger, tilts, and flies away on release while the cards
   beneath rise into place. A quick flick commits even on a short drag.
 - **Clear feedback** — green *KEEP* / red *DELETE* / gold *FAVORITE* stamps and washes,
-  plus tuned haptics (a light tap on grab, a firm thunk on delete).
+  plus tuned haptics — exactly one per decision (a light tick to keep, a firm thunk to bin).
 - **One floating action dock** that morphs in place: Bin + Sort on the gallery,
   Delete + Keep in the deck, and a single Delete button in the bin.
 - **Batch deletion** — left‑swipes only *mark* items into an in‑app bin; the bin's

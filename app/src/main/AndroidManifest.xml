@@ -18,14 +18,14 @@
     <!-- Privacy: the app promises nothing ever leaves the device, so opt out of cloud
          Auto Backup (it would otherwise upload the settings file to the user's Drive). -->
     <application
-        android:name=".SiftApplication"
+        android:name=".WhittleApplication"
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="${appLabel}"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:localeConfig="@xml/locales_config"
-        android:theme="@style/Theme.Sift">
+        android:theme="@style/Theme.Whittle">
 
         <activity
             android:name=".MainActivity"
@@ -33,7 +33,7 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode|density|fontScale|locale|layoutDirection"
             android:exported="true"
             android:label="${appLabel}"
-            android:theme="@style/Theme.Sift"
+            android:theme="@style/Theme.Whittle"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

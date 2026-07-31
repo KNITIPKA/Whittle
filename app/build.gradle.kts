@@ -10,11 +10,11 @@ plugins {
 }
 
 android {
-    namespace = "com.sift.photos"
+    namespace = "com.whittle.photos"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.sift.photos"
+        applicationId = "com.whittle.photos"
         minSdk = 33
         targetSdk = 37
         versionCode = 3
