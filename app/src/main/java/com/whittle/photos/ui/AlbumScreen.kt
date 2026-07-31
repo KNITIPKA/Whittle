@@ -119,6 +119,11 @@ import com.whittle.photos.theme.DeleteRed
 import com.whittle.photos.theme.FavoriteGold
 import com.whittle.photos.theme.KeepGreen
 import com.whittle.photos.theme.Motion
+import com.whittle.photos.ui.scrollbar.ScrollbarSettings
+import com.whittle.photos.ui.scrollbar.ScrollbarSelectionMode
+import com.whittle.photos.ui.scrollbar.ScrollbarSelectionActionable
+import com.whittle.photos.ui.scrollbar.ScrollbarLayoutSide
+import com.whittle.photos.ui.scrollbar.InternalLazyVerticalGridScrollbar
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -148,34 +153,13 @@ internal class AlbumGridData(
  */
 @Immutable
 internal class ScrubberIndex(
-    /** Flat grid index of each group's header item, ascending. */
-    private val groupStarts: IntArray,
+    /** Flat grid index of each group's header item, ascending. Also the scrollbar's snap targets:
+     *  dragging the thumb jumps between date groups rather than to arbitrary offsets. */
+    val groupStarts: IntArray,
     private val groupLabels: List<String>,
     /** Total grid slots: one header plus its photos, per group. */
     val totalSlots: Int,
 ) {
-    /**
-     * How many grid rows the content occupies at [columns] columns: one row per date header, plus
-     * however many rows that group's photos wrap onto.
-     *
-     * The scrollbar needs this because a grid scrolls in rows, not items. Positioning the thumb by
-     * item index treats a row of three photos as three steps and a full-width date header as one,
-     * so the thumb lurches at every header and quantises in big jumps — worst in a small album,
-     * where one item is a large slice of the whole list.
-     */
-    fun totalRows(columns: Int): Int {
-        if (groupStarts.isEmpty()) return 0
-        val c = columns.coerceAtLeast(1)
-        var rows = 0
-        for (i in groupStarts.indices) {
-            val start = groupStarts[i]
-            val end = if (i + 1 < groupStarts.size) groupStarts[i + 1] else totalSlots
-            val photos = (end - start - 1).coerceAtLeast(0)   // the -1 drops the header slot
-            rows += 1 + (photos + c - 1) / c
-        }
-        return rows
-    }
-
     /** The label for the group containing grid slot [slot]. */
     fun labelAt(slot: Int): String {
         if (groupLabels.isEmpty()) return ""
@@ -544,6 +528,14 @@ fun AlbumScreen(
     }
 }
 
+/**
+ * The date fast-scroller, drawn over the grid.
+ *
+ * The geometry, drag handling and scroll coalescing all come from the vendored ReFra scrollbar in
+ * `ui/scrollbar` — see the licence note there. This is only the Whittle-specific dressing: the
+ * date bubble, a haptic tick as the thumb crosses into a new date group, and snapping to those
+ * groups rather than to arbitrary offsets.
+ */
 @Composable
 private fun BoxScope.DateFastScroller(
     state: LazyGridState,
@@ -552,167 +544,56 @@ private fun BoxScope.DateFastScroller(
     bottomInset: Dp,
 ) {
     val haptics = rememberAppHaptics()
-    val density = LocalDensity.current
-    val total = scrubber.totalSlots
-
-    val handleHeight = 56.dp
-    val handleHeightPx = with(density) { handleHeight.toPx() }
-    val topPx = with(density) { topInset.toPx() }
-    val bottomPx = with(density) { bottomInset.toPx() }
-
-    var dragging by remember { mutableStateOf(false) }
-    var rootHeightPx by remember { mutableFloatStateOf(0f) }
-    var thumbTopPx by remember { mutableFloatStateOf(0f) }
-    // The item index the scrubber last jumped to, so a drag only issues a scroll when it
-    // actually crosses into a new item instead of on every pixel of finger movement.
-    var lastRequestedIndex by remember { mutableStateOf(-1) }
-
-    val trackPx = (rootHeightPx - topPx - bottomPx).coerceAtLeast(1f)
-    val maxTravel = (trackPx - handleHeightPx).coerceAtLeast(1f)
-
-    /**
-     * Where the thumb sits, 0..1, measured in grid ROWS over the actually-scrollable range.
-     *
-     * Two things were wrong before. It counted in item indices, so a row of photos advanced the
-     * thumb three times as fast as a date header and the motion visibly stuttered at every header.
-     * And it divided by the total item count rather than by how far the grid can actually scroll,
-     * so in a short album — where the content is only a screen or two long — the thumb raced the
-     * full height of the track and snapped between a handful of positions.
-     */
-    val scrollFraction by remember(scrubber) {
-        derivedStateOf {
-            val info = state.layoutInfo
-            val visible = info.visibleItemsInfo
-            val viewportHeight = info.viewportSize.height
-            if (visible.isEmpty() || viewportHeight <= 0) return@derivedStateOf 0f
-
-            // Columns, and the height of one photo row, read off the laid-out items. A full-width
-            // date header always reports column 0, so it can't skew the count.
-            val columns = (visible.maxOfOrNull { it.column } ?: 0) + 1
-            val rowHeight = visible
-                .firstOrNull { it.size.width < info.viewportSize.width }
-                ?.size?.height?.toFloat()
-                ?: visible.first().size.height.toFloat()
-            if (rowHeight <= 0f) return@derivedStateOf 0f
-
-            val totalRows = scrubber.totalRows(columns)
-            // How many rows fit on screen — from the viewport, not from the visible-item count,
-            // which flickers by one as a partial row enters or leaves and would jitter the thumb.
-            val viewportRows = viewportHeight / rowHeight
-            val scrollableRows = (totalRows - viewportRows)
-            if (scrollableRows <= 0f) return@derivedStateOf 0f
-
-            val first = visible.first()
-            val withinRow = state.firstVisibleItemScrollOffset / first.size.height.toFloat()
-            ((first.row + withinRow) / scrollableRows).coerceIn(0f, 1f)
-        }
+    val primary = MaterialTheme.colorScheme.primary
+    val settings = remember(primary) {
+        ScrollbarSettings.Default.copy(
+            side = ScrollbarLayoutSide.End,
+            // Grab the thumb itself, not anywhere on the track: the grid is edge-to-edge, and a
+            // full-track hit area turns an ordinary scroll near the right edge into a jump.
+            selectionMode = ScrollbarSelectionMode.Thumb,
+            selectionActionable = ScrollbarSelectionActionable.WhenVisible,
+            scrollbarPadding = 6.dp,
+            thumbThickness = 10.dp,
+            thumbMinLength = 0.08f,
+            thumbUnselectedColor = primary.copy(alpha = 0.55f),
+            thumbSelectedColor = primary,
+        )
     }
-    val fractionProvider = remember {
-        {
-            val currentMaxTravel = (rootHeightPx - topPx - bottomPx - handleHeightPx).coerceAtLeast(1f)
-            (if (dragging) thumbTopPx / currentMaxTravel else scrollFraction).coerceIn(0f, 1f)
-        }
-    }
-    var lastMonth by remember { mutableStateOf("") }
-
-    val active = dragging || state.isScrollInProgress
-    val handleAlpha by animateFloatAsState(if (active) 1f else 0.5f, tween(220), label = "handleAlpha")
 
     Box(
-        modifier = Modifier
+        Modifier
             .matchParentSize()
-            .onSizeChanged { rootHeightPx = it.height.toFloat().coerceAtLeast(1f) },
+            .padding(top = topInset, bottom = bottomInset),
     ) {
-        // The date bubble springs in when the scrub starts and fades out on release.
-        AnimatedVisibility(
-            visible = dragging,
-            enter = fadeIn(tween(Motion.Faster)) + scaleIn(Motion.expressive(), initialScale = 0.85f),
-            exit = fadeOut(tween(Motion.Faster)),
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .offset {
-                    val y = (topPx + fractionProvider() * maxTravel + handleHeightPx / 2 - 22.dp.toPx()).coerceAtLeast(0f)
-                    IntOffset((-64).dp.toPx().roundToInt(), y.roundToInt())
-                },
-        ) {
-            val index = (fractionProvider() * (total - 1)).toInt().coerceIn(0, total - 1)
-            val label = scrubber.labelAt(index)
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                shadowElevation = 6.dp,
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
-                )
-            }
-        }
-
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .offset {
-                    val y = topPx + fractionProvider() * maxTravel
-                    IntOffset(0, y.roundToInt())
+        InternalLazyVerticalGridScrollbar(
+            state = state,
+            settings = settings,
+            snapIndices = scrubber.groupStarts,
+            onSnap = { haptics.tick() },
+            indicatorContent = { index, isSelected ->
+                AnimatedVisibility(
+                    visible = isSelected,
+                    enter = fadeIn(tween(Motion.Faster)) + scaleIn(Motion.expressive(), initialScale = 0.85f),
+                    exit = fadeOut(tween(Motion.Faster)),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        shadowElevation = 6.dp,
+                        modifier = Modifier.padding(end = 12.dp),
+                    ) {
+                        Text(
+                            text = scrubber.labelAt(index),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                        )
+                    }
                 }
-                .width(48.dp)
-                .height(handleHeight)
-                .pointerInput(total) {
-                    detectVerticalDragGestures(
-                        onDragStart = {
-                            dragging = true
-                            lastRequestedIndex = -1
-                            val mt = (rootHeightPx - topPx - bottomPx - handleHeightPx).coerceAtLeast(1f)
-                            thumbTopPx = scrollFraction * mt
-                            val f = thumbTopPx / mt
-                            val target = (f * (total - 1)).toInt().coerceIn(0, total - 1)
-                            lastMonth = scrubber.labelAt(target).substringAfter(' ')
-                        },
-                        onVerticalDrag = { change, dragAmount ->
-                            change.consume()
-                            val mt = (rootHeightPx - topPx - bottomPx - handleHeightPx).coerceAtLeast(1f)
-                            thumbTopPx = (thumbTopPx + dragAmount).coerceIn(0f, mt)
-                            val f = thumbTopPx / mt
-                            val target = (f * (total - 1)).toInt().coerceIn(0, total - 1)
-                            // Jump synchronously (no coroutine round-trip), and only when the
-                            // target item actually changed — keeps a fast scrub perfectly
-                            // in step with the finger without queueing redundant scrolls.
-                            if (target != lastRequestedIndex) {
-                                lastRequestedIndex = target
-                                state.requestScrollToItem(target)
-                                val currentMonth = scrubber.labelAt(target).substringAfter(' ')
-                                if (currentMonth.isNotEmpty() && currentMonth != lastMonth) {
-                                    haptics.tick()
-                                    lastMonth = currentMonth
-                                }
-                            }
-                        },
-                        onDragEnd = { dragging = false },
-                        onDragCancel = { dragging = false },
-                    )
-                },
-            contentAlignment = Alignment.CenterEnd,
-        ) {
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                shadowElevation = 3.dp,
-                modifier = Modifier
-                    .graphicsLayer { alpha = handleAlpha }
-                    .height(handleHeight)
-                    .width(24.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Filled.UnfoldMore, contentDescription = stringResource(R.string.cd_scroll_by_date), modifier = Modifier.size(18.dp))
-                }
-            }
-        }
+            },
+        )
     }
 }
 
