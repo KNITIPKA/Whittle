@@ -160,6 +160,27 @@ internal class ScrubberIndex(
     /** Total grid slots: one header plus its photos, per group. */
     val totalSlots: Int,
 ) {
+    /**
+     * How many grid rows the content occupies at [columns] columns: one row per date header, plus
+     * however many rows that group's photos wrap onto.
+     *
+     * The scrollbar needs the exact figure. Estimating it as `items / columns` treats a full-width
+     * header as a fraction of a row, which in an album with many dates adds up to a thumb that is
+     * noticeably the wrong size.
+     */
+    fun totalRows(columns: Int): Int {
+        if (groupStarts.isEmpty()) return 0
+        val c = columns.coerceAtLeast(1)
+        var rows = 0
+        for (i in groupStarts.indices) {
+            val start = groupStarts[i]
+            val end = if (i + 1 < groupStarts.size) groupStarts[i + 1] else totalSlots
+            val photos = (end - start - 1).coerceAtLeast(0)   // the -1 drops the header slot
+            rows += 1 + (photos + c - 1) / c
+        }
+        return rows
+    }
+
     /** The label for the group containing grid slot [slot]. */
     fun labelAt(slot: Int): String {
         if (groupLabels.isEmpty()) return ""
@@ -515,7 +536,11 @@ fun AlbumScreen(
                         }
                     }
                 }
-                if (scrubber.totalSlots >= 30) {
+                // Only worth a scrollbar when there is real distance to cover. A short album
+                // gives a thumb nearly as tall as the track, which is both useless and — because
+                // its size then changes visibly with every row — the thing that looked broken.
+                // ReFra gates on the same idea (more than three date groups).
+                if (scrubber.groupStarts.size > 3 && scrubber.totalSlots >= 60) {
                     DateFastScroller(
                         state = gridState,
                         scrubber = scrubber,
@@ -565,10 +590,21 @@ private fun BoxScope.DateFastScroller(
             .matchParentSize()
             .padding(top = topInset, bottom = bottomInset),
     ) {
+        // Columns as actually laid out; the row total depends on it and changes with orientation.
+        val columns by remember(state) {
+            derivedStateOf {
+                (state.layoutInfo.visibleItemsInfo.maxOfOrNull { it.column } ?: 0) + 1
+            }
+        }
+        val totalRows by remember(scrubber, columns) {
+            derivedStateOf { scrubber.totalRows(columns) }
+        }
+
         InternalLazyVerticalGridScrollbar(
             state = state,
             settings = settings,
             snapIndices = scrubber.groupStarts,
+            totalRows = totalRows,
             onSnap = { haptics.tick() },
             indicatorContent = { index, isSelected ->
                 AnimatedVisibility(

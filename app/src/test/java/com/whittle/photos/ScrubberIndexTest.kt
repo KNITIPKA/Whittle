@@ -105,6 +105,63 @@ class ScrubberIndexTest {
         assertEquals(last, index.labelAt(index.totalSlots + 100))
     }
 
+    /**
+     * The scrollbar sizes its thumb as visibleRows/totalRows, so an error here shows up directly
+     * as a thumb of the wrong height. Headers are full-width and take a whole row each.
+     */
+    @Test
+    fun `total rows counts a header row plus the wrapped photo rows`() {
+        // 4 photos and 1 photo, at 3 columns: (1 header + 2 rows) + (1 header + 1 row) = 5.
+        assertEquals(5, ScrubberIndex.of(groups(4, 1)).totalRows(columns = 3))
+    }
+
+    @Test
+    fun `total rows follows the column count`() {
+        val g = groups(6)
+        assertEquals("1 header + 6 rows", 7, ScrubberIndex.of(g).totalRows(columns = 1))
+        assertEquals("1 header + 3 rows", 4, ScrubberIndex.of(g).totalRows(columns = 2))
+        assertEquals("1 header + 1 row", 2, ScrubberIndex.of(g).totalRows(columns = 6))
+        assertEquals("1 header + 1 row", 2, ScrubberIndex.of(g).totalRows(columns = 9))
+    }
+
+    @Test
+    fun `total rows is always between the group count and the slot count`() {
+        for (sizes in listOf(intArrayOf(1), intArrayOf(1, 1, 1), intArrayOf(7, 2, 30), IntArray(50) { 1 })) {
+            val index = ScrubberIndex.of(groups(*sizes))
+            for (columns in 1..5) {
+                val rows = index.totalRows(columns)
+                assertTrue("at least one row per group", rows >= sizes.size)
+                assertTrue("never more rows than slots", rows <= index.totalSlots)
+            }
+        }
+    }
+
+    /**
+     * The flat `items / columns` estimate the scrollbar falls back to under-counts whenever headers
+     * are present — which is exactly why the exact figure is passed in.
+     */
+    @Test
+    fun `the exact row count exceeds the naive items-over-columns estimate`() {
+        val index = ScrubberIndex.of(groups(*IntArray(20) { 3 }))
+        val columns = 3
+        val naive = (index.totalSlots + columns - 1) / columns
+        assertTrue(
+            "exact ${index.totalRows(columns)} should exceed naive $naive",
+            index.totalRows(columns) > naive,
+        )
+    }
+
+    @Test
+    fun `an empty index has no rows`() {
+        assertEquals(0, ScrubberIndex.Empty.totalRows(columns = 3))
+    }
+
+    @Test
+    fun `a degenerate column count does not divide by zero`() {
+        val index = ScrubberIndex.of(groups(5))
+        assertEquals(index.totalRows(columns = 1), index.totalRows(columns = 0))
+    }
+
     /** The scrollbar snaps drags to these, so they must line up with the date headers. */
     @Test
     fun `group starts are the header slots, ascending`() {

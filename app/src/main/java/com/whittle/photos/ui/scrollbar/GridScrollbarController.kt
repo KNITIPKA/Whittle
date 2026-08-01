@@ -2,6 +2,12 @@
  * SPDX-FileCopyrightText: 2023-2026 IacobIacob01
  * SPDX-License-Identifier: Apache-2.0
  *
+ * MODIFIED from upstream. Three places assumed every grid item occupies one cell of one row,
+ * which is false for this grid: the date headers span the full width. ReFra never sees the
+ * consequences because its thumb is drawn transparent — only the drag indicator is visible — but
+ * Whittle draws a real thumb, so the errors show up directly as a thumb that is the wrong size and
+ * jitters up and down as headers cross the top of the viewport. Each fix is commented FIX: below.
+ *
  * Vendored into Whittle from the ReFra gallery (github.com/IacobIonut01/Gallery),
  * `libs/scrollbar`, under the Apache 2.0 licence — the copyright notice above is theirs and is
  * retained. Only the package declaration is changed; the logic is deliberately untouched, because
@@ -55,6 +61,9 @@ internal fun rememberGridScrollbarController(
     snapIndices: IntArray,
     snapScrollOffset: Int,
     onSnap: () -> Unit,
+    /** Exact number of grid rows, when the caller knows it. 0 falls back to an estimate that is
+     *  only correct if no item spans more than one column. */
+    totalRows: Int,
 ): GridScrollbarController {
     val thumbMinLengthUpdated = rememberUpdatedState(thumbMinLength)
     val thumbMaxLengthUpdated = rememberUpdatedState(thumbMaxLength)
@@ -63,6 +72,7 @@ internal fun rememberGridScrollbarController(
     val snapIndicesUpdated = rememberUpdatedState(snapIndices)
     val snapScrollOffsetUpdated = rememberUpdatedState(snapScrollOffset)
     val onSnapUpdated = rememberUpdatedState(onSnap)
+    val totalRowsUpdated = rememberUpdatedState(totalRows)
     val reverseLayout = remember { derivedStateOf { state.layoutInfo.reverseLayout } }
 
     val isSelected = remember { mutableStateOf(false) }
@@ -77,16 +87,35 @@ internal fun rememberGridScrollbarController(
         }
     }
 
-    // LazyGridState doesn't expose the column count, so infer it from the first row.
+    // LazyGridState doesn't expose the column count, so infer it from the laid-out items.
+    //
+    // FIX: upstream walked the visible items counting consecutive columns from the first one. When
+    // a full-span date header is the first visible item that walk stops immediately — header is
+    // column 0, the next item is column 0 again — and reports ONE column. So every time a header
+    // crossed the top of the viewport the column count collapsed, and the thumb's size and position
+    // jumped with it. That is the permanent jitter. A max over the visible columns can't be fooled:
+    // a full-span header always reports column 0 and so never lowers it.
     val nElementsMainAxis = remember {
         derivedStateOf {
-            var count = 0
-            for (item in state.layoutInfo.visibleItemsInfo) {
-                val index = item.column
-                if (index == -1) break
-                if (count == index) count += 1 else break
-            }
-            count.coerceAtLeast(1)
+            val visible = state.layoutInfo.visibleItemsInfo
+            ((visible.maxOfOrNull { it.column } ?: 0) + 1).coerceAtLeast(1)
+        }
+    }
+
+    /** Rows actually on screen, counted from row indices so full-span headers count as one row. */
+    val visibleRowSpan = remember {
+        derivedStateOf {
+            val visible = state.layoutInfo.visibleItemsInfo
+            if (visible.isEmpty()) 0 else visible.last().row - visible.first().row + 1
+        }
+    }
+
+    /** Exact total row count when the caller can supply one, else the flat estimate. */
+    val totalRowCount = remember {
+        derivedStateOf {
+            val supplied = totalRowsUpdated.value
+            if (supplied > 0) supplied.toFloat()
+            else ceil(state.layoutInfo.totalItemsCount.toFloat() / nElementsMainAxis.value)
         }
     }
 
@@ -115,10 +144,14 @@ internal fun rememberGridScrollbarController(
                 val firstPartial = firstItem.fractionHiddenTop(state.firstVisibleItemScrollOffset)
                 val lastPartial =
                     1f - it.visibleItemsInfo.last().fractionVisibleBottom(it.viewportEndOffset)
-                val rows = ceil(it.visibleItemsInfo.size.toFloat() / nElementsMainAxis.value) -
+                // FIX: rows on screen counted from row indices, not from item count / columns.
+                // The old form counted a full-span header as 1/columns of a row, so the thumb grew
+                // and shrank as headers scrolled through.
+                val rows = visibleRowSpan.value.toFloat() -
                         if (isStickyHeaderInAction.value) 1f else 0f
                 val realVisibleSize = rows - firstPartial - lastPartial
-                realVisibleSize / ceil(it.totalItemsCount.toFloat() / nElementsMainAxis.value)
+                val total = totalRowCount.value
+                if (total <= 0f) 0f else realVisibleSize / total
             }
         }
     }
@@ -150,10 +183,13 @@ internal fun rememberGridScrollbarController(
             state.layoutInfo.let {
                 if (it.totalItemsCount == 0 || it.visibleItemsInfo.isEmpty()) return@let 0f
                 val firstItem = realFirstVisibleItem.value ?: return@let 0f
+                // FIX: the row is read straight off the laid-out item instead of being derived
+                // from its index, which is only correct when every item is one cell wide.
+                val total = totalRowCount.value
+                if (total <= 0f) return@let 0f
                 val top = firstItem.run {
-                    ceil(index.toFloat() / nElementsMainAxis.value) +
-                            fractionHiddenTop(state.firstVisibleItemScrollOffset)
-                } / ceil(it.totalItemsCount.toFloat() / nElementsMainAxis.value)
+                    row.toFloat() + fractionHiddenTop(state.firstVisibleItemScrollOffset)
+                } / total
                 offsetCorrection(top)
             }
         }

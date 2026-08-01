@@ -72,6 +72,8 @@ fun InternalLazyVerticalGridScrollbar(
     snapIndices: IntArray = IntArray(0),
     snapScrollOffset: Int = 0,
     onSnap: () -> Unit = {},
+    /** Exact grid row count; see [rememberGridScrollbarController]. 0 estimates it. */
+    totalRows: Int = 0,
     onDraggingChanged: (Boolean) -> Unit = {},
     indicatorContent: (@Composable (index: Int, isThumbSelected: Boolean) -> Unit)? = null,
 ) {
@@ -84,6 +86,7 @@ fun InternalLazyVerticalGridScrollbar(
         snapIndices = snapIndices,
         snapScrollOffset = snapScrollOffset,
         onSnap = onSnap,
+        totalRows = totalRows,
     )
 
     // PERF: a single collector commits only the latest target. collectLatest cancels any
