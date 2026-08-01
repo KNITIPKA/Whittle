@@ -17,8 +17,10 @@ android {
         applicationId = "com.whittle.photos"
         minSdk = 33
         targetSdk = 37
-        versionCode = 3
-        versionName = "1.0"
+        // Pre-release track: versionName is the marketing string shown in Settings, versionCode is
+        // derived from it (0.80 -> 80) so it stays monotonic as the number climbs towards 1.00.
+        versionCode = 80
+        versionName = "0.80"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {

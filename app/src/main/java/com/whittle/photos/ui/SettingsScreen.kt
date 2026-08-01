@@ -186,7 +186,14 @@ fun SettingsScreen(viewModel: WhittleViewModel, onBack: () -> Unit, onOpenTheme:
                 )
                 if (version.isNotEmpty()) {
                     RowDivider()
-                    InfoRow(icon = Icons.Filled.Info, title = stringResource(R.string.settings_version), value = version)
+                    InfoRow(
+                        icon = Icons.Filled.Info,
+                        title = stringResource(R.string.settings_version),
+                        // Until 1.00 the build is a pre-release; say so next to the number rather
+                        // than smuggling it into versionName, which Play and the package manager
+                        // both read.
+                        value = "$version · ${stringResource(R.string.settings_version_prerelease)}",
+                    )
                 }
             }
 

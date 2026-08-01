@@ -121,6 +121,7 @@
     <string name="settings_open_source">Open Source</string>
     <string name="settings_open_source_sub">Lizenziert unter der GNU GPL v3.0</string>
     <string name="settings_version">Version</string>
+    <string name="settings_version_prerelease">Vorabversion</string>
     <string name="settings_author">Autor · KNITIPKA</string>
     <string name="settings_telegram">Telegram</string>
     <string name="settings_signal">Signal</string>
