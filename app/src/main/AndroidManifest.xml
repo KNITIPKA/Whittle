@@ -8,6 +8,11 @@
     <!-- Android 14+: lets the app work even if the user grants access to a selected subset. -->
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
 
+    <!-- The tuned per-decision haptics. View.performHapticFeedback needs nothing, but the rich
+         PWLE envelopes in AppHaptics call Vibrator.vibrate directly, which without this normal
+         (install-time) permission threw a SecurityException and silently fell back. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+
     <!-- MANAGE_MEDIA is declared only in the "full" flavor (src/full/AndroidManifest.xml); the
          "safe" (Play Store) flavor never requests it. -->
 
