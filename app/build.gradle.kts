@@ -19,6 +19,11 @@ val keystoreProperties = Properties().apply {
     if (file.exists()) file.inputStream().use { load(it) }
 }
 
+// Only sign when all four values are actually filled in: a half-filled file (the template with
+// blank passwords, say) would otherwise fail the build at packaging with an opaque keystore error.
+val canSignRelease = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+    .all { !keystoreProperties.getProperty(it).isNullOrBlank() }
+
 android {
     namespace = "com.whittle.photos"
     compileSdk = 37
@@ -88,7 +93,7 @@ android {
     }
 
     signingConfigs {
-        if (keystoreProperties.isNotEmpty()) {
+        if (canSignRelease) {
             create("release") {
                 storeFile = file(keystoreProperties.getProperty("storeFile"))
                 storePassword = keystoreProperties.getProperty("storePassword")

@@ -102,6 +102,11 @@ incapable of sending your photos anywhere. There is no analytics, no crash repor
 Firebase, no Google Play Services, and cloud Auto Backup is switched off so even the settings
 file stays on the device.
 
+If you inspect the APK you will see one network-adjacent permission, `ACCESS_NETWORK_STATE`. It
+is merged in by ExoPlayer, which uses it to notice connection changes during streaming — Whittle
+only ever plays local files. It grants the ability to *read* whether a network exists, not to use
+one, and without `INTERNET` no data can leave the app regardless.
+
 ## Building
 
 ```bash
