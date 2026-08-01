@@ -174,9 +174,7 @@ fun WhittleApp(viewModel: WhittleViewModel = viewModel()) {
                 } else {
                     OnboardingScreen(
                         hasMediaAccess = hasMediaAccess,
-                        canManageMedia = favoritesEnabled,
                         onRequestMediaAccess = { permissionLauncher.launch(mediaPermissions()) },
-                        onRequestManageMedia = { context.requestManageMedia() },
                         onFinish = { viewModel.completeOnboarding() },
                     )
                 }

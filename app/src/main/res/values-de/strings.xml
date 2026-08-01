@@ -121,6 +121,7 @@
     <string name="settings_open_source">Open Source</string>
     <string name="settings_open_source_sub">Lizenziert unter der GNU GPL v3.0</string>
     <string name="settings_version">Version</string>
+    <string name="settings_version_prerelease">Vorabversion</string>
     <string name="settings_author">Autor · KNITIPKA</string>
     <string name="settings_telegram">Telegram</string>
     <string name="settings_signal">Signal</string>
@@ -186,11 +187,8 @@
     <string name="onboarding_perm_title">Zugriff auf deine Fotos</string>
     <string name="onboarding_perm_body">Whittle braucht Zugriff auf deine Fotos und Videos, um sie anzuzeigen — und um sie zu löschen oder in den Papierkorb des Systems zu verschieben, immer mit Androids eigener Bestätigung.</string>
     <string name="onboarding_perm_granted">Zugriff erteilt</string>
-    <string name="onboarding_manage_title">Favoriten in deiner Galerie</string>
-    <string name="onboarding_manage_body">Wische nach oben, um ein Foto als Favorit zu markieren. Damit es sofort auch in den Favoriten deiner Galerie landet — ohne jedes Mal nachzufragen — braucht Whittle die weitergehende Berechtigung „Medienverwaltung“, mit der es Medien ohne Rückfrage ändern darf. Das ist optional: Whittle funktioniert auch ohne Favoriten.</string>
     <string name="onboarding_manage_granted">Favoriten aktiviert</string>
     <string name="onboarding_manage_grant">Berechtigung erteilen</string>
-    <string name="onboarding_manage_skip">Ohne Favoriten nutzen</string>
     <string name="full_onboarding_title">Willkommen bei Whittle Full</string>
     <string name="full_onboarding_tagline">Wische durch deine Galerie — jeder Wisch wirkt sofort.</string>
     <string name="full_gesture_trash">Nach links → Papierkorb</string>
@@ -209,7 +207,4 @@
     <string name="full_trash_empty_title">Papierkorb ist leer</string>
     <string name="full_trash_empty_body">Fotos, die du nach links wischst, landen im Papierkorb des Systems. Stelle sie hier wieder her oder lösche sie endgültig.</string>
     <string name="full_dock_trash">Papierkorb</string>
-    <string name="settings_favorites">Galerie-Favoriten</string>
-    <string name="settings_favorites_on">An · Wischen nach oben markiert Fotos auch in deiner Galerie</string>
-    <string name="settings_favorites_off">Aus · zum Aktivieren tippen (braucht Medienverwaltung)</string>
 </resources>

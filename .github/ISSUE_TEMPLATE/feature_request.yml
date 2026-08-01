@@ -1,0 +1,37 @@
+name: Feature request
+description: Suggest an improvement to Whittle
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe the situation, not the solution — it often has a simpler answer.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like Whittle to do?
+    validations:
+      required: true
+
+  - type: dropdown
+    id: edition
+    attributes:
+      label: Which edition does this concern?
+      options:
+        - Both
+        - Whittle Safe only
+        - Whittle Full only
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: constraints
+    attributes:
+      label: Please confirm
+      options:
+        - label: This does not require network access (Whittle has no `INTERNET` permission and will not gain one).
+          required: true

@@ -75,7 +75,6 @@ private val GroupShape = RoundedCornerShape(24.dp)
 @Composable
 fun SettingsScreen(viewModel: WhittleViewModel, onBack: () -> Unit, onOpenTheme: () -> Unit, onOpenJxl: () -> Unit) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
-    val favoritesEnabled by viewModel.favoritesEnabled.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val view = LocalView.current
     val version = remember {
@@ -156,21 +155,6 @@ fun SettingsScreen(viewModel: WhittleViewModel, onBack: () -> Unit, onOpenTheme:
                         if (enabled) view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
                     },
                 )
-                // Whittle Full always holds MANAGE_MEDIA (required), so this toggle is Safe-only.
-                if (!com.whittle.photos.BuildConfig.IS_FULL) {
-                    RowDivider()
-                    // Opens the system "Media management" screen to grant/revoke MANAGE_MEDIA, which
-                    // turns the swipe-up favourite (synced to the gallery) on or off.
-                    SettingsRow(
-                        icon = Icons.Filled.Star,
-                        title = stringResource(R.string.settings_favorites),
-                        subtitle = stringResource(
-                            if (favoritesEnabled) R.string.settings_favorites_on else R.string.settings_favorites_off,
-                        ),
-                        trailing = Icons.AutoMirrored.Filled.OpenInNew,
-                        onClick = { context.requestManageMedia() },
-                    )
-                }
             }
 
             SettingsGroup(
@@ -186,7 +170,14 @@ fun SettingsScreen(viewModel: WhittleViewModel, onBack: () -> Unit, onOpenTheme:
                 )
                 if (version.isNotEmpty()) {
                     RowDivider()
-                    InfoRow(icon = Icons.Filled.Info, title = stringResource(R.string.settings_version), value = version)
+                    InfoRow(
+                        icon = Icons.Filled.Info,
+                        title = stringResource(R.string.settings_version),
+                        // Until 1.00 the build is a pre-release; say so next to the number rather
+                        // than smuggling it into versionName, which Play and the package manager
+                        // both read.
+                        value = "$version · ${stringResource(R.string.settings_version_prerelease)}",
+                    )
                 }
             }
 
@@ -207,7 +198,7 @@ fun SettingsScreen(viewModel: WhittleViewModel, onBack: () -> Unit, onOpenTheme:
                     onClick = {
                         openUrl(
                             context,
-                            "https://signal.me/#eu/jkhGRxSo46Puvn5-NKcv2PMGYr7jyw3S2GFia0nt6bxTcyvHYOlLj4_O3ZvWphYk",
+                            "https://signal.me/#eu/gXfCfTAgdX8qNuAaZ-L3ozxFAJ0qb1ObkD9t2TNTVr6iPYYMhVVOSrXw-5pjdEjb",
                         )
                     },
                 )

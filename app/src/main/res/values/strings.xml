@@ -36,12 +36,9 @@
     <string name="onboarding_perm_title">Access your photos</string>
     <string name="onboarding_perm_body">Whittle needs access to your photos and videos to show them — and to delete them or move them to the system trash, always with Android\'s own confirmation.</string>
     <string name="onboarding_perm_granted">Access granted</string>
-    <!-- Step 3: the optional MANAGE_MEDIA grant for gallery favourites -->
-    <string name="onboarding_manage_title">Favourites in your gallery</string>
-    <string name="onboarding_manage_body">Swipe up to mark a photo as a favourite. To also add it to your phone gallery\'s favourites instantly — with no pop-up each time — Whittle needs the more powerful “Media management” permission, which lets it change media without asking every time. This is optional: you can use Whittle without favourites.</string>
+    <!-- The MANAGE_MEDIA grant, asked for by Whittle Full's onboarding only -->
     <string name="onboarding_manage_granted">Favourites enabled</string>
     <string name="onboarding_manage_grant">Grant permission</string>
-    <string name="onboarding_manage_skip">Use without favourites</string>
     <!-- Whittle Full single-screen onboarding -->
     <string name="full_onboarding_title">Welcome to Whittle Full</string>
     <string name="full_onboarding_tagline">Swipe through your gallery — each swipe acts on it instantly.</string>
@@ -157,14 +154,12 @@
     <string name="settings_language">Language</string>
     <string name="settings_vibration">Vibration</string>
     <string name="settings_vibration_sub">Haptic feedback while sorting and tapping</string>
-    <string name="settings_favorites">Gallery favourites</string>
-    <string name="settings_favorites_on">On · swipe up also stars photos in your gallery</string>
-    <string name="settings_favorites_off">Off · tap to enable (needs Media management)</string>
     <string name="settings_group_about">About</string>
     <string name="settings_about_body">Whittle is a private, offline photo sorter. It\'s free and open-source software — no internet permission, no analytics, no tracking. Your photos never leave the device.</string>
     <string name="settings_open_source">Open source</string>
     <string name="settings_open_source_sub">Licensed under the GNU GPL v3.0</string>
     <string name="settings_version">Version</string>
+    <string name="settings_version_prerelease">Pre-release</string>
     <string name="settings_author">Author · KNITIPKA</string>
     <string name="settings_telegram">Telegram</string>
     <string name="settings_signal">Signal</string>

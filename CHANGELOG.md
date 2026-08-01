@@ -1,0 +1,49 @@
+# Changelog
+
+All notable changes to Whittle are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project aims at
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html) once it reaches 1.0.
+
+## [0.80] – 2026-08-01
+
+First public pre-release. Everything below describes the state of the app as published, not a
+diff against an earlier public version — there wasn't one.
+
+### Added
+
+- **Swipe deck.** Card stack with spring physics: swipe right to keep, left to bin, down to undo,
+  and (Full edition) up to favourite. Colour washes, KEEP/DELETE/FAVORITE stamps and one tuned
+  haptic per decision.
+- **Two editions from one codebase.** *Safe* holds only the ordinary media permissions and marks
+  binned photos in an in-app bin, deleting the batch behind Android's own confirmation. *Full*
+  additionally holds `MANAGE_MEDIA` and acts on the system trash and favourites immediately.
+- **Gallery, albums and bin** with a draggable date fast-scroller, sort options, batch restore
+  and per-item detail views.
+- **JPEG XL support** via bundled libjxl — static and animated, with a persistent thumbnail cache
+  and its own settings screen.
+- **Video support**, ExoPlayer-backed, with an inline scrubber.
+- **Material You** dynamic colour, light/dark/OLED themes, an optional blurred deck backdrop and
+  a hand-tuned fallback palette.
+- **Eight languages**: English, Ukrainian, German, French, Spanish, Portuguese, Italian, Polish.
+- **Baseline profile** module so ART AOT-compiles the hot scroll and decode paths at install time.
+- Release signing driven by a gitignored `keystore.properties`, so signed APKs can be published.
+
+### Changed
+
+- Version reads `0.80 · Pre-release` in Settings; `versionCode` is derived from the marketing
+  string (80).
+- The grid scrollbar is now the one vendored from the ReFra gallery (Apache-2.0), which measures
+  in rows against real laid-out geometry instead of estimating from item indices.
+
+### Removed
+
+- **Favourites are gone from the Safe edition.** That edition never declares `MANAGE_MEDIA`, so
+  the grant its onboarding step and Settings row asked for could never be given: the system
+  screen does not list the app, and swipe-up then failed silently. Favourites are now a Full-only
+  feature.
+
+### Security
+
+- No `INTERNET` permission, no analytics, no Play Services, and cloud Auto Backup disabled.
+
+[0.80]: https://github.com/KNITIPKA/Whittle/releases/tag/v0.80

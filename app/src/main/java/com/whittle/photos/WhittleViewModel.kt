@@ -140,12 +140,15 @@ class WhittleViewModel(app: Application) : AndroidViewModel(app) {
     /** Whether the favourite feature is available, i.e. the user granted MANAGE_MEDIA so a
      *  swipe-up can sync to the system gallery favourites silently. Re-checked on resume
      *  (the grant can change while we're backgrounded, in system Settings). When false the
-     *  whole favourite UI is hidden and swipe-up is disabled. */
-    private val _favoritesEnabled = MutableStateFlow(repository.canManageMedia())
+     *  whole favourite UI is hidden and swipe-up is disabled.
+     *
+     *  Always false in the "safe" edition: it never declares MANAGE_MEDIA, so the grant cannot
+     *  be obtained there and favourites are not part of that edition at all. */
+    private val _favoritesEnabled = MutableStateFlow(BuildConfig.IS_FULL && repository.canManageMedia())
     val favoritesEnabled = _favoritesEnabled.asStateFlow()
 
     fun refreshFavoritesEnabled() {
-        _favoritesEnabled.value = repository.canManageMedia()
+        _favoritesEnabled.value = BuildConfig.IS_FULL && repository.canManageMedia()
     }
 
     /** Mark first-run onboarding as finished so it doesn't show again. */

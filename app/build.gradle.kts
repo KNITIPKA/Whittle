@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     // No Kotlin Android plugin needed: AGP 9 ships built-in Kotlin support.
@@ -9,6 +11,14 @@ plugins {
     alias(libs.plugins.baselineprofile)
 }
 
+// Release signing credentials, kept out of the repository. Copy keystore.properties.example to
+// keystore.properties and fill it in to produce installable release APKs; without that file the
+// release build simply stays unsigned, so CI and fresh clones still build.
+val keystoreProperties = Properties().apply {
+    val file = rootProject.file("keystore.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
+}
+
 android {
     namespace = "com.whittle.photos"
     compileSdk = 37
@@ -17,8 +27,10 @@ android {
         applicationId = "com.whittle.photos"
         minSdk = 33
         targetSdk = 37
-        versionCode = 3
-        versionName = "1.0"
+        // Pre-release track: versionName is the marketing string shown in Settings, versionCode is
+        // derived from it (0.80 -> 80) so it stays monotonic as the number climbs towards 1.00.
+        versionCode = 80
+        versionName = "0.80"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {
@@ -75,12 +87,24 @@ android {
         }
     }
 
+    signingConfigs {
+        if (keystoreProperties.isNotEmpty()) {
+            create("release") {
+                storeFile = file(keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
             isDebuggable = true
         }
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
