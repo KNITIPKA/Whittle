@@ -2,6 +2,7 @@ package com.whittle.photos.ui
 
 import android.net.Uri
 import android.view.LayoutInflater
+import androidx.annotation.OptIn
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -10,8 +11,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.VolumeOff
-import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -53,7 +54,7 @@ import kotlinx.coroutines.delay
 
 /** Holds an [ExoPlayer] and observable playback position for scrubbing. */
 @Stable
-@OptIn(UnstableApi::class)
+@OptIn(markerClass = [UnstableApi::class])
 class VideoPlaybackState(
     val player: ExoPlayer,
     /** False when the player is borrowed from [LocalSharedExoPlayer] and must outlive this state. */
@@ -99,7 +100,7 @@ internal val LocalSharedExoPlayer = staticCompositionLocalOf<ExoPlayer?> { null 
  * Creates (or borrows) a looped, muted-by-default player for [uri] and keeps [VideoPlaybackState]
  * updated so the UI can show a scrubber and time.
  */
-@OptIn(UnstableApi::class)
+@OptIn(markerClass = [UnstableApi::class])
 @Composable
 fun rememberVideoPlaybackState(uri: Uri, soundEnabled: Boolean): VideoPlaybackState {
     val context = LocalContext.current
@@ -200,7 +201,7 @@ fun rememberVideoPlaybackState(uri: Uri, soundEnabled: Boolean): VideoPlaybackSt
  * Remembers one [ExoPlayer] for a whole screen and provides it to every [rememberVideoPlaybackState]
  * beneath [content]. Released when the screen leaves composition.
  */
-@OptIn(UnstableApi::class)
+@OptIn(markerClass = [UnstableApi::class])
 @Composable
 internal fun WithSharedExoPlayer(content: @Composable () -> Unit) {
     val context = LocalContext.current
@@ -211,7 +212,7 @@ internal fun WithSharedExoPlayer(content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalSharedExoPlayer provides player, content = content)
 }
 
-@OptIn(UnstableApi::class)
+@OptIn(markerClass = [UnstableApi::class])
 @Composable
 fun VideoSurface(state: VideoPlaybackState, modifier: Modifier = Modifier) {
     // Stay invisible until the first frame is actually drawn (at the correct
@@ -288,7 +289,7 @@ fun VideoControls(
         )
         IconButton(onClick = onToggleSound) {
             Icon(
-                imageVector = if (soundEnabled) Icons.Filled.VolumeUp else Icons.Filled.VolumeOff,
+                imageVector = if (soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
                 contentDescription = stringResource(if (soundEnabled) R.string.cd_mute else R.string.cd_unmute),
                 tint = tint,
             )
