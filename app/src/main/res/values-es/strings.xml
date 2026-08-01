@@ -187,11 +187,8 @@
     <string name="onboarding_perm_title">Acceso a tus fotos</string>
     <string name="onboarding_perm_body">Whittle necesita acceder a tus fotos y vídeos para mostrarlos, y para eliminarlos o moverlos a la papelera del sistema, siempre con la confirmación de Android.</string>
     <string name="onboarding_perm_granted">Acceso concedido</string>
-    <string name="onboarding_manage_title">Favoritos en tu galería</string>
-    <string name="onboarding_manage_body">Desliza hacia arriba para marcar una foto como favorita. Para que además se añada al instante a los favoritos de la galería del teléfono — sin una ventana cada vez — Whittle necesita el permiso más amplio «Gestión de archivos multimedia», que le permite modificar archivos sin preguntar. Es opcional: Whittle funciona sin favoritos.</string>
     <string name="onboarding_manage_granted">Favoritos activados</string>
     <string name="onboarding_manage_grant">Conceder permiso</string>
-    <string name="onboarding_manage_skip">Usar sin favoritos</string>
     <string name="full_onboarding_title">Te damos la bienvenida a Whittle Full</string>
     <string name="full_onboarding_tagline">Desliza por tu galería: cada gesto actúa al instante.</string>
     <string name="full_gesture_trash">Desliza a la izquierda → papelera del sistema</string>
@@ -210,7 +207,4 @@
     <string name="full_trash_empty_title">La papelera está vacía</string>
     <string name="full_trash_empty_body">Las fotos que deslizas a la izquierda van a la papelera del sistema. Restáuralas aquí o elimínalas definitivamente.</string>
     <string name="full_dock_trash">Papelera</string>
-    <string name="settings_favorites">Favoritos de la galería</string>
-    <string name="settings_favorites_on">Activado · deslizar hacia arriba también marca la foto en tu galería</string>
-    <string name="settings_favorites_off">Desactivado · toca para activar (necesita Gestión de archivos multimedia)</string>
 </resources>

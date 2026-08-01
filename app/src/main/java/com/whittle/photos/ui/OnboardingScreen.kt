@@ -63,33 +63,25 @@ private data class Gesture(val icon: ImageVector, val container: Color, val onCo
 private data class Promise(val icon: ImageVector, val label: String)
 
 /**
- * First-run wizard, three steps:
+ * First-run wizard for the "safe" edition, two steps:
  *  0 — how the app works (gestures + privacy promises),
- *  1 — the safe media permission (needed to show, delete, and trash photos),
- *  2 — the optional MANAGE_MEDIA grant that lets swipe-up favourite photos in the system gallery.
- * Step 2 can be skipped ("use without favourites"); [onFinish] ends onboarding either way.
+ *  1 — the media permission (needed to show, delete, and trash photos).
+ * [onFinish] ends onboarding. There is deliberately no MANAGE_MEDIA step: the safe edition does
+ * not declare that permission, so it holds only the ordinary media grants — and no favourites.
  */
 @Composable
 fun OnboardingScreen(
     hasMediaAccess: Boolean,
-    canManageMedia: Boolean,
     onRequestMediaAccess: () -> Unit,
-    onRequestManageMedia: () -> Unit,
     onFinish: () -> Unit,
 ) {
     var step by rememberSaveable { mutableStateOf(0) }
     when (step) {
         0 -> IntroStep(onContinue = { step = 1 })
-        1 -> SafePermissionStep(
+        else -> SafePermissionStep(
             hasMediaAccess = hasMediaAccess,
             onGrant = onRequestMediaAccess,
-            onContinue = { step = 2 },
-        )
-        else -> ManageMediaStep(
-            canManageMedia = canManageMedia,
-            onGrant = onRequestManageMedia,
-            onContinueWithout = onFinish,
-            onDone = onFinish,
+            onContinue = onFinish,
         )
     }
 }
@@ -178,7 +170,6 @@ private fun IntroStep(onContinue: () -> Unit) {
     val gestures = listOf(
         Gesture(Icons.Filled.Check, keepContainer(), keepOnContainer(), stringResource(R.string.gesture_keep)),
         Gesture(Icons.Filled.Delete, deleteContainer(), deleteOnContainer(), stringResource(R.string.gesture_bin)),
-        Gesture(Icons.Filled.Star, favoriteContainer(), favoriteOnContainer(), stringResource(R.string.gesture_favorite)),
         Gesture(Icons.AutoMirrored.Filled.Undo, MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer, stringResource(R.string.gesture_undo)),
     )
     val promises = listOf(
@@ -266,37 +257,7 @@ private fun SafePermissionStep(hasMediaAccess: Boolean, onGrant: () -> Unit, onC
     }
 }
 
-@Composable
-private fun ManageMediaStep(
-    canManageMedia: Boolean,
-    onGrant: () -> Unit,
-    onContinueWithout: () -> Unit,
-    onDone: () -> Unit,
-) {
-    StepScaffold(
-        icon = Icons.Filled.Star,
-        iconTint = com.whittle.photos.theme.FavoriteGold,
-        title = stringResource(R.string.onboarding_manage_title),
-        body = stringResource(R.string.onboarding_manage_body),
-    ) {
-        if (canManageMedia) {
-            GrantedHint(stringResource(R.string.onboarding_manage_granted))
-            Spacer(Modifier.height(12.dp))
-            PrimaryButton(text = stringResource(R.string.onboarding_continue), onClick = onDone)
-        } else {
-            PrimaryButton(text = stringResource(R.string.onboarding_manage_grant), onClick = onGrant)
-            Spacer(Modifier.height(4.dp))
-            TextButton(
-                onClick = onContinueWithout,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(R.string.onboarding_manage_skip), style = MaterialTheme.typography.titleMedium)
-            }
-        }
-    }
-}
-
-/** Shared layout for the two permission steps: a big icon, a title, an explanatory paragraph,
+/** Shared layout for a permission step: a big icon, a title, an explanatory paragraph,
  *  and a [buttons] block pinned visually beneath. */
 @Composable
 private fun StepScaffold(

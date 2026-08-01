@@ -193,11 +193,8 @@
     <string name="onboarding_perm_title">Dostęp do zdjęć</string>
     <string name="onboarding_perm_body">Whittle potrzebuje dostępu do Twoich zdjęć i filmów, aby je wyświetlać — oraz aby je usuwać lub przenosić do kosza systemowego, zawsze za potwierdzeniem samego Androida.</string>
     <string name="onboarding_perm_granted">Dostęp przyznany</string>
-    <string name="onboarding_manage_title">Ulubione w Twojej galerii</string>
-    <string name="onboarding_manage_body">Przesuń w górę, aby oznaczyć zdjęcie jako ulubione. Aby trafiało od razu także do ulubionych w galerii telefonu — bez okna za każdym razem — Whittle potrzebuje szerszego uprawnienia „Zarządzanie multimediami”, które pozwala zmieniać pliki bez pytania. To opcjonalne: Whittle działa również bez ulubionych.</string>
     <string name="onboarding_manage_granted">Ulubione włączone</string>
     <string name="onboarding_manage_grant">Przyznaj uprawnienie</string>
-    <string name="onboarding_manage_skip">Używaj bez ulubionych</string>
     <string name="full_onboarding_title">Witamy w Whittle Full</string>
     <string name="full_onboarding_tagline">Przeglądaj galerię — każde przesunięcie działa natychmiast.</string>
     <string name="full_gesture_trash">Przesuń w lewo → kosz systemowy</string>
@@ -216,7 +213,4 @@
     <string name="full_trash_empty_title">Kosz jest pusty</string>
     <string name="full_trash_empty_body">Zdjęcia przesunięte w lewo trafiają do kosza systemowego. Przywróć je tutaj albo usuń na zawsze.</string>
     <string name="full_dock_trash">Kosz</string>
-    <string name="settings_favorites">Ulubione w galerii</string>
-    <string name="settings_favorites_on">Włączone · przesunięcie w górę dodaje zdjęcie także do ulubionych w galerii</string>
-    <string name="settings_favorites_off">Wyłączone · dotknij, aby włączyć (wymaga Zarządzania multimediami)</string>
 </resources>

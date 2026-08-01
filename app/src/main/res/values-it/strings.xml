@@ -187,11 +187,8 @@
     <string name="onboarding_perm_title">Accesso alle tue foto</string>
     <string name="onboarding_perm_body">Whittle ha bisogno di accedere alle tue foto e ai tuoi video per mostrarli — e per eliminarli o spostarli nel cestino di sistema, sempre con la conferma di Android.</string>
     <string name="onboarding_perm_granted">Accesso concesso</string>
-    <string name="onboarding_manage_title">Preferiti nella tua galleria</string>
-    <string name="onboarding_manage_body">Scorri verso l’alto per contrassegnare una foto come preferita. Perché venga aggiunta subito anche ai preferiti della galleria del telefono — senza una finestra ogni volta — Whittle ha bisogno dell’autorizzazione più ampia «Gestione dei contenuti multimediali», che gli consente di modificare i file senza chiedere. È facoltativo: Whittle funziona anche senza i preferiti.</string>
     <string name="onboarding_manage_granted">Preferiti attivi</string>
     <string name="onboarding_manage_grant">Concedi autorizzazione</string>
-    <string name="onboarding_manage_skip">Usa senza preferiti</string>
     <string name="full_onboarding_title">Benvenuto in Whittle Full</string>
     <string name="full_onboarding_tagline">Scorri la tua galleria: ogni gesto agisce subito.</string>
     <string name="full_gesture_trash">Scorri a sinistra → cestino di sistema</string>
@@ -210,7 +207,4 @@
     <string name="full_trash_empty_title">Il cestino è vuoto</string>
     <string name="full_trash_empty_body">Le foto che scorri a sinistra finiscono nel cestino di sistema. Ripristinale qui oppure eliminale definitivamente.</string>
     <string name="full_dock_trash">Cestino</string>
-    <string name="settings_favorites">Preferiti della galleria</string>
-    <string name="settings_favorites_on">Attivo · scorrere verso l’alto aggiunge la foto ai preferiti della galleria</string>
-    <string name="settings_favorites_off">Non attivo · tocca per attivare (richiede Gestione dei contenuti multimediali)</string>
 </resources>

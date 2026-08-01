@@ -187,11 +187,8 @@
     <string name="onboarding_perm_title">Acesso às suas fotos</string>
     <string name="onboarding_perm_body">O Whittle precisa de aceder às suas fotos e vídeos para os mostrar — e para os eliminar ou mover para a reciclagem do sistema, sempre com a confirmação do próprio Android.</string>
     <string name="onboarding_perm_granted">Acesso concedido</string>
-    <string name="onboarding_manage_title">Favoritos na sua galeria</string>
-    <string name="onboarding_manage_body">Deslize para cima para marcar uma foto como favorita. Para que seja também adicionada de imediato aos favoritos da galeria do telemóvel — sem uma janela de cada vez — o Whittle precisa da permissão mais ampla «Gestão de multimédia», que lhe permite alterar ficheiros sem perguntar. É opcional: o Whittle funciona sem favoritos.</string>
     <string name="onboarding_manage_granted">Favoritos ativados</string>
     <string name="onboarding_manage_grant">Conceder permissão</string>
-    <string name="onboarding_manage_skip">Usar sem favoritos</string>
     <string name="full_onboarding_title">Bem-vindo ao Whittle Full</string>
     <string name="full_onboarding_tagline">Percorra a sua galeria — cada deslize atua de imediato.</string>
     <string name="full_gesture_trash">Deslizar para a esquerda → reciclagem do sistema</string>
@@ -210,7 +207,4 @@
     <string name="full_trash_empty_title">A reciclagem está vazia</string>
     <string name="full_trash_empty_body">As fotos que desliza para a esquerda vão para a reciclagem do sistema. Restaure-as aqui ou elimine-as definitivamente.</string>
     <string name="full_dock_trash">Reciclagem</string>
-    <string name="settings_favorites">Favoritos da galeria</string>
-    <string name="settings_favorites_on">Ligado · deslizar para cima também marca a foto na sua galeria</string>
-    <string name="settings_favorites_off">Desligado · toque para ativar (precisa de Gestão de multimédia)</string>
 </resources>

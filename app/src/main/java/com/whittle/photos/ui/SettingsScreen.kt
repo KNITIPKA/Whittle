@@ -75,7 +75,6 @@ private val GroupShape = RoundedCornerShape(24.dp)
 @Composable
 fun SettingsScreen(viewModel: WhittleViewModel, onBack: () -> Unit, onOpenTheme: () -> Unit, onOpenJxl: () -> Unit) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
-    val favoritesEnabled by viewModel.favoritesEnabled.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val view = LocalView.current
     val version = remember {
@@ -156,21 +155,6 @@ fun SettingsScreen(viewModel: WhittleViewModel, onBack: () -> Unit, onOpenTheme:
                         if (enabled) view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
                     },
                 )
-                // Whittle Full always holds MANAGE_MEDIA (required), so this toggle is Safe-only.
-                if (!com.whittle.photos.BuildConfig.IS_FULL) {
-                    RowDivider()
-                    // Opens the system "Media management" screen to grant/revoke MANAGE_MEDIA, which
-                    // turns the swipe-up favourite (synced to the gallery) on or off.
-                    SettingsRow(
-                        icon = Icons.Filled.Star,
-                        title = stringResource(R.string.settings_favorites),
-                        subtitle = stringResource(
-                            if (favoritesEnabled) R.string.settings_favorites_on else R.string.settings_favorites_off,
-                        ),
-                        trailing = Icons.AutoMirrored.Filled.OpenInNew,
-                        onClick = { context.requestManageMedia() },
-                    )
-                }
             }
 
             SettingsGroup(

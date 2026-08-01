@@ -193,11 +193,8 @@
     <string name="onboarding_perm_title">Доступ до фото</string>
     <string name="onboarding_perm_body">Whittle потрібен доступ до ваших фото та відео, щоб показувати їх — а також видаляти або переміщати до системного кошика, завжди з підтвердженням від Android.</string>
     <string name="onboarding_perm_granted">Доступ надано</string>
-    <string name="onboarding_manage_title">Обране у вашій галереї</string>
-    <string name="onboarding_manage_body">Проведіть угору, щоб позначити фото як обране. Щоб воно одразу додавалося й до обраного в галереї телефона — без запиту щоразу — Whittle потрібен ширший дозвіл «Керування медіа», який дозволяє змінювати медіа без підтвердження. Це необовʼязково: Whittle працює й без обраного.</string>
     <string name="onboarding_manage_granted">Обране увімкнено</string>
     <string name="onboarding_manage_grant">Надати дозвіл</string>
-    <string name="onboarding_manage_skip">Без обраного</string>
     <string name="full_onboarding_title">Ласкаво просимо до Whittle Full</string>
     <string name="full_onboarding_tagline">Гортайте галерею — кожен свайп діє одразу.</string>
     <string name="full_gesture_trash">Свайп ліворуч → системний кошик</string>
@@ -216,7 +213,4 @@
     <string name="full_trash_empty_title">Кошик порожній</string>
     <string name="full_trash_empty_body">Фото, які ви гортаєте ліворуч, потрапляють до системного кошика. Відновіть їх тут або видаліть назавжди.</string>
     <string name="full_dock_trash">Кошик</string>
-    <string name="settings_favorites">Обране в галереї</string>
-    <string name="settings_favorites_on">Увімкнено · свайп угору також додає фото в обране галереї</string>
-    <string name="settings_favorites_off">Вимкнено · натисніть, щоб увімкнути (потрібне «Керування медіа»)</string>
 </resources>

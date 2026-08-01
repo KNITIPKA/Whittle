@@ -187,11 +187,8 @@
     <string name="onboarding_perm_title">Accès à vos photos</string>
     <string name="onboarding_perm_body">Whittle a besoin d’accéder à vos photos et vidéos pour les afficher — et pour les supprimer ou les mettre à la corbeille du système, toujours avec la confirmation d’Android.</string>
     <string name="onboarding_perm_granted">Accès accordé</string>
-    <string name="onboarding_manage_title">Favoris dans votre galerie</string>
-    <string name="onboarding_manage_body">Balayez vers le haut pour marquer une photo comme favorite. Pour qu’elle soit aussi ajoutée aussitôt aux favoris de la galerie de votre téléphone — sans fenêtre à chaque fois — Whittle a besoin de l’autorisation étendue « Gestion des médias », qui lui permet de modifier les médias sans demander. C’est facultatif : Whittle fonctionne sans les favoris.</string>
     <string name="onboarding_manage_granted">Favoris activés</string>
     <string name="onboarding_manage_grant">Accorder l’autorisation</string>
-    <string name="onboarding_manage_skip">Utiliser sans les favoris</string>
     <string name="full_onboarding_title">Bienvenue dans Whittle Full</string>
     <string name="full_onboarding_tagline">Balayez votre galerie — chaque geste agit immédiatement.</string>
     <string name="full_gesture_trash">Vers la gauche → corbeille du système</string>
@@ -210,7 +207,4 @@
     <string name="full_trash_empty_title">La corbeille est vide</string>
     <string name="full_trash_empty_body">Les photos balayées vers la gauche vont dans la corbeille du système. Restaurez-les ici ou supprimez-les définitivement.</string>
     <string name="full_dock_trash">Corbeille</string>
-    <string name="settings_favorites">Favoris de la galerie</string>
-    <string name="settings_favorites_on">Activé · le balayage vers le haut ajoute aussi la photo aux favoris de la galerie</string>
-    <string name="settings_favorites_off">Désactivé · appuyez pour activer (nécessite la Gestion des médias)</string>
 </resources>
