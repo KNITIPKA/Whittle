@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     // No Kotlin Android plugin needed: AGP 9 ships built-in Kotlin support.
@@ -7,6 +9,14 @@ plugins {
     // AOT-compiles the hot Compose/lazy-grid/Coil paths at install time instead of JIT-ing them
     // during the user's first scrolls.
     alias(libs.plugins.baselineprofile)
+}
+
+// Release signing credentials, kept out of the repository. Copy keystore.properties.example to
+// keystore.properties and fill it in to produce installable release APKs; without that file the
+// release build simply stays unsigned, so CI and fresh clones still build.
+val keystoreProperties = Properties().apply {
+    val file = rootProject.file("keystore.properties")
+    if (file.exists()) file.inputStream().use { load(it) }
 }
 
 android {
@@ -77,12 +87,24 @@ android {
         }
     }
 
+    signingConfigs {
+        if (keystoreProperties.isNotEmpty()) {
+            create("release") {
+                storeFile = file(keystoreProperties.getProperty("storeFile"))
+                storePassword = keystoreProperties.getProperty("storePassword")
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
             isDebuggable = true
         }
         release {
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
