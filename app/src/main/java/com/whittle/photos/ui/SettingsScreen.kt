@@ -214,7 +214,7 @@ fun SettingsScreen(viewModel: WhittleViewModel, onBack: () -> Unit, onOpenTheme:
                     onClick = {
                         openUrl(
                             context,
-                            "https://signal.me/#eu/jkhGRxSo46Puvn5-NKcv2PMGYr7jyw3S2GFia0nt6bxTcyvHYOlLj4_O3ZvWphYk",
+                            "https://signal.me/#eu/gXfCfTAgdX8qNuAaZ-L3ozxFAJ0qb1ObkD9t2TNTVr6iPYYMhVVOSrXw-5pjdEjb",
                         )
                     },
                 )
