@@ -24,9 +24,16 @@ build/
 # Local configuration file (sdk path, etc)
 local.properties
 
+# Release signing. The keystore and its passwords never enter the repository —
+# see keystore.properties.example for the keys the build expects.
+keystore.properties
+*.jks
+*.keystore
+
 # Log/OS files
 *.log
 .DS_Store
+**/.DS_Store
 
 # Android Studio / IntelliJ
 *.iml
@@ -38,3 +45,7 @@ captures/
 
 # Kotlin
 .kotlin/
+
+# Scratch directories left behind by AI coding assistants
+.agents/
+.claude/settings.local.json
