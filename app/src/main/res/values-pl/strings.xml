@@ -193,13 +193,13 @@
     <string name="onboarding_perm_title">Dostęp do zdjęć</string>
     <string name="onboarding_perm_body">Whittle potrzebuje dostępu do Twoich zdjęć i filmów, aby je wyświetlać — oraz aby je usuwać lub przenosić do kosza systemowego, zawsze za potwierdzeniem samego Androida.</string>
     <string name="onboarding_perm_granted">Dostęp przyznany</string>
-    <string name="onboarding_manage_granted">Ulubione włączone</string>
+    <string name="onboarding_manage_granted">Zarządzanie multimediami włączone</string>
     <string name="onboarding_manage_grant">Przyznaj uprawnienie</string>
     <string name="full_onboarding_title">Witamy w Whittle Full</string>
-    <string name="full_onboarding_tagline">Przeglądaj galerię — każde przesunięcie działa natychmiast.</string>
+    <string name="full_onboarding_tagline">Porządkuj galerię gestami. Whittle zastosuje zmiany, gdy zakończysz sortowanie lub otworzysz kosz.</string>
     <string name="full_gesture_trash">Przesuń w lewo → kosz systemowy</string>
     <string name="full_gesture_skip">Przesuń w prawo → pomiń (zachowaj)</string>
-    <string name="full_onboarding_grant_body">Whittle Full potrzebuje uprawnienia „Zarządzanie multimediami”, aby przesunięcia działały na galerię natychmiast, bez okien potwierdzenia.</string>
+    <string name="full_onboarding_grant_body">Whittle Full korzysta z uprawnienia „Zarządzanie multimediami”, aby przenosić pliki do kosza systemowego i zmieniać ulubione bez potwierdzania każdego pliku.</string>
     <string name="full_get_started">Zaczynajmy</string>
     <string name="full_trash_title">Kosz</string>
     <string name="full_trash_restore">Przywróć</string>
@@ -211,6 +211,6 @@
     <string name="full_trash_delete_n">Usuń %1$d</string>
     <string name="full_trash_empty">Opróżnij kosz</string>
     <string name="full_trash_empty_title">Kosz jest pusty</string>
-    <string name="full_trash_empty_body">Zdjęcia przesunięte w lewo trafiają do kosza systemowego. Przywróć je tutaj albo usuń na zawsze.</string>
+    <string name="full_trash_empty_body">Pliki przesunięte w lewo pojawią się tutaj po zakończeniu sortowania lub otwarciu kosza. Możesz je przywrócić lub trwale usunąć.</string>
     <string name="full_dock_trash">Kosz</string>
 </resources>

@@ -225,14 +225,18 @@ internal class ScrubberIndex(
     companion object {
         val Empty = ScrubberIndex(IntArray(0), emptyList(), 0)
 
-        fun of(grouped: List<Pair<String, List<MediaItem>>>): ScrubberIndex {
+        fun of(
+            grouped: List<Pair<String, List<MediaItem>>>,
+            locale: Locale = Locale.getDefault(),
+        ): ScrubberIndex {
             if (grouped.isEmpty()) return Empty
             val starts = IntArray(grouped.size)
             val labels = ArrayList<String>(grouped.size)
             var slot = 0
+            val dateFormatter = DateTimeFormatter.ofPattern("d MMMM yyyy", locale).withZone(ZoneId.systemDefault())
             for ((i, group) in grouped.withIndex()) {
                 starts[i] = slot
-                labels += fullDate(group.second.first().dateSeconds)
+                labels += dateFormatter.format(Instant.ofEpochSecond(group.second.first().dateSeconds))
                 // The grid lays out one header item followed by the group's photos.
                 slot += 1 + group.second.size
             }
@@ -310,10 +314,11 @@ internal fun AlbumScreen(
     val hiddenKeptIds = if (hideSorted) keptIds else emptySet()
     val hiddenFavoritedIds = if (hideSorted) favoritedIds else emptySet()
 
+    val locale = appLocale()
     val todayLabel = stringResource(R.string.date_today)
     val yesterdayLabel = stringResource(R.string.date_yesterday)
     val gridSource = remember(
-        library, album.id, mediaFilter, sortOrder, todayLabel, yesterdayLabel, hideSorted,
+        library, album.id, mediaFilter, sortOrder, locale, todayLabel, yesterdayLabel, hideSorted,
         hiddenMarkedIds, hiddenKeptIds, hiddenFavoritedIds,
     ) { Any() }
 
@@ -337,9 +342,9 @@ internal fun AlbumScreen(
             val grouped = if (sortOrder == SortOrder.LargestFirst) {
                 emptyList()
             } else {
-                groupByDate(sorted, todayLabel, yesterdayLabel)
+                groupByDate(sorted, todayLabel, yesterdayLabel, locale)
             }
-            AlbumGridData(items, sorted, grouped, ScrubberIndex.of(grouped), source = gridSource)
+            AlbumGridData(items, sorted, grouped, ScrubberIndex.of(grouped, locale), source = gridSource)
         }
     }
     val items = processedData.albumItems
@@ -1056,18 +1061,15 @@ internal fun sortIcon(order: SortOrder): ImageVector = when (order) {
     SortOrder.LargestFirst -> Icons.Filled.Storage
 }
 
-private fun fullDate(epochSeconds: Long): String =
-    Instant.ofEpochSecond(epochSeconds).atZone(ZoneId.systemDefault()).toLocalDate()
-        .format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.getDefault()))
-
 internal fun groupByDate(
     items: List<MediaItem>,
     todayLabel: String,
     yesterdayLabel: String,
+    locale: Locale,
 ): List<Pair<String, List<MediaItem>>> {
     val zone = ZoneId.systemDefault()
-    val sameYear = DateTimeFormatter.ofPattern("d MMMM", Locale.getDefault())
-    val full = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.getDefault())
+    val sameYear = DateTimeFormatter.ofPattern("d MMMM", locale)
+    val full = DateTimeFormatter.ofPattern("d MMMM yyyy", locale)
     val map = LinkedHashMap<LocalDate, MutableList<MediaItem>>()
     for (item in items) {
         val date = Instant.ofEpochSecond(item.dateSeconds).atZone(zone).toLocalDate()

@@ -187,13 +187,13 @@
     <string name="onboarding_perm_title">Zugriff auf deine Fotos</string>
     <string name="onboarding_perm_body">Whittle braucht Zugriff auf deine Fotos und Videos, um sie anzuzeigen — und um sie zu löschen oder in den Papierkorb des Systems zu verschieben, immer mit Androids eigener Bestätigung.</string>
     <string name="onboarding_perm_granted">Zugriff erteilt</string>
-    <string name="onboarding_manage_granted">Favoriten aktiviert</string>
+    <string name="onboarding_manage_granted">Medienverwaltung aktiviert</string>
     <string name="onboarding_manage_grant">Berechtigung erteilen</string>
     <string name="full_onboarding_title">Willkommen bei Whittle Full</string>
-    <string name="full_onboarding_tagline">Wische durch deine Galerie — jeder Wisch wirkt sofort.</string>
+    <string name="full_onboarding_tagline">Sortiere deine Galerie mit Wischgesten. Whittle übernimmt deine Entscheidungen, wenn du die Sortierung verlässt oder den Papierkorb öffnest.</string>
     <string name="full_gesture_trash">Nach links → Papierkorb</string>
-    <string name="full_gesture_skip">Nach rechts → überspringen (behalten)</string>
-    <string name="full_onboarding_grant_body">Whittle Full braucht die Berechtigung „Medienverwaltung“, damit Wischgesten sofort auf deine Galerie wirken, ohne Bestätigungsfenster.</string>
+    <string name="full_gesture_skip">Nach rechts wischen → behalten</string>
+    <string name="full_onboarding_grant_body">Whittle Full verwendet die Berechtigung „Medienverwaltung“, um Dateien in den Systempapierkorb zu verschieben und Favoriten ohne Bestätigung für jede Datei zu ändern.</string>
     <string name="full_get_started">Los geht’s</string>
     <string name="full_trash_title">Papierkorb</string>
     <string name="full_trash_restore">Wiederherstellen</string>
@@ -205,6 +205,6 @@
     <string name="full_trash_delete_n">%1$d löschen</string>
     <string name="full_trash_empty">Papierkorb leeren</string>
     <string name="full_trash_empty_title">Papierkorb ist leer</string>
-    <string name="full_trash_empty_body">Fotos, die du nach links wischst, landen im Papierkorb des Systems. Stelle sie hier wieder her oder lösche sie endgültig.</string>
+    <string name="full_trash_empty_body">Nach links gewischte Dateien erscheinen hier, sobald du die Sortierung verlässt oder den Papierkorb öffnest. Du kannst sie wiederherstellen oder endgültig löschen.</string>
     <string name="full_dock_trash">Papierkorb</string>
 </resources>

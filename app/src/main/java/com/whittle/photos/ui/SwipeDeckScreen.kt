@@ -103,9 +103,6 @@ import com.whittle.photos.theme.WhittleShapeScale
 import com.whittle.photos.theme.StampTextStyle
 import com.whittle.photos.theme.deleteContainer
 import com.whittle.photos.theme.deleteOnContainer
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -906,8 +903,11 @@ private fun MediaCard(
                         ),
                     ),
             ) {
-                val titleText = remember(item.dateSeconds, item.displayName) { captionTitle(item) }
-                val secondaryText = remember(item.bucketName, item.sizeBytes) { captionSecondary(item) }
+                val titleText = mediaCaptionDate(item)
+                val sizeText = formatSize(item.sizeBytes)
+                val secondaryText = remember(item.bucketName, sizeText) {
+                    listOfNotNull(item.bucketName?.takeIf { it.isNotBlank() }, sizeText).joinToString("   ·   ")
+                }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1029,23 +1029,4 @@ private fun LoadingDeck() {
             }
         }
     }
-}
-
-private val captionDateFormat = ThreadLocal.withInitial {
-    SimpleDateFormat("d MMMM yyyy", Locale.getDefault())
-}
-
-private fun captionTitle(item: MediaItem): String =
-    if (item.dateSeconds > 0) {
-        val formatter = captionDateFormat.get() ?: SimpleDateFormat("d MMMM yyyy", Locale.getDefault())
-        formatter.format(Date(item.dateSeconds * 1000L))
-    } else {
-        item.displayName
-    }
-
-private fun captionSecondary(item: MediaItem): String {
-    val parts = ArrayList<String>(2)
-    item.bucketName?.takeIf { it.isNotBlank() }?.let { parts += it }
-    parts += formatSize(item.sizeBytes)
-    return parts.joinToString("   ·   ")
 }

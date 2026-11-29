@@ -716,11 +716,12 @@ private fun albumSubtitleParts(album: Album): List<String> {
     val photosText = pluralStringResource(R.plurals.photos, photoCount, photoCount)
     val videosText = pluralStringResource(R.plurals.videos, videoCount, videoCount)
     val itemsText = pluralStringResource(R.plurals.items, count, count)
-    return remember(photoCount, videoCount, sizeBytes, count, photosText, videosText, itemsText) {
+    val sizeText = if (sizeBytes > 0) formatSize(sizeBytes) else null
+    return remember(photoCount, videoCount, sizeText, count, photosText, videosText, itemsText) {
         buildList {
             if (photoCount > 0) add(photosText)
             if (videoCount > 0) add(videosText)
-            if (sizeBytes > 0) add(formatSize(sizeBytes))
+            sizeText?.let { add(it) }
         }.ifEmpty { listOf(itemsText) }
     }
 }

@@ -51,9 +51,6 @@ import coil3.compose.AsyncImage
 import com.whittle.photos.R
 import com.whittle.photos.WhittleViewModel
 import com.whittle.photos.data.MediaItem
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -277,7 +274,7 @@ internal fun VideoPage(item: MediaItem, isCurrent: Boolean, soundEnabled: Boolea
 @Composable
 private fun CaptionTexts(item: MediaItem, primary: Color, secondary: Color) {
     Text(
-        text = captionDateTime(item),
+        text = mediaCaptionDate(item, includeTime = true),
         style = MaterialTheme.typography.titleMedium,
         fontWeight = FontWeight.SemiBold,
         color = primary,
@@ -297,11 +294,3 @@ private val CaptionReserve = 68.dp
 private val VideoChromeReserve = 116.dp
 // Just the scrubber row (no caption) — used by the trash viewer so the video fills more space.
 private val VideoControlsReserve = 76.dp
-
-// Built per call with the current default locale so the date follows the app language.
-private fun captionDateTime(item: MediaItem): String =
-    if (item.dateSeconds > 0) {
-        SimpleDateFormat("d MMMM yyyy  ·  HH:mm", Locale.getDefault()).format(Date(item.dateSeconds * 1000))
-    } else {
-        item.displayName
-    }
