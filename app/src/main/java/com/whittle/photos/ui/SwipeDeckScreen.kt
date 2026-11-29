@@ -4,6 +4,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -48,6 +49,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -78,6 +80,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -829,6 +832,7 @@ private fun MediaCard(
     overlay: @Composable BoxScope.() -> Unit = {},
 ) {
     val playback = if (item.isVideo && isTop) rememberVideoPlaybackState(item.uri, soundEnabled) else null
+    val videoPoster = if (item.isVideo) rememberVideoPosterPainter(item.uri) else null
 
     // A JPEG XL photo decodes exactly ONCE per file now (see MediaStoreThumbnailFetcher — the
     // native decoder pays the same cost no matter what size you ask for, so there is no
@@ -871,40 +875,42 @@ private fun MediaCard(
             // Rendered on the top + next card so it's already visible mid-swipe.
             // Can be turned off in Theme settings (then letterboxing is the plain card colour).
             if (showBackdrop && LocalDeckBlur.current && !(item.isJxlFile && !LocalJxlEnabled.current)) {
-                val context = LocalContext.current
-                // A postage-stamp source, blurred gently, stretched to fill. This used to request
-                // the photo at FULL card size (1280 px for JXL) and then apply a 36.dp blur to it
-                // — a full-screen RenderEffect over a multi-megapixel bitmap, every frame the card
-                // moved. Blurring 96 px and letting the GPU scale it up is visually identical (it's
-                // an out-of-focus wash by definition) for a tiny fraction of the cost, and it no
-                // longer duplicates the foreground's full-size request.
-                val backdropRequest = remember(item.uri) {
-                    ImageRequest.Builder(context)
-                        .data(item.uri)
-                        .size(Size(BackdropSourcePx, BackdropSourcePx))
-                        .build()
+                val backdropModifier = Modifier.matchParentSize().blur(12.dp)
+                if (videoPoster == null) {
+                    val context = LocalContext.current
+                    val request = remember(context, item.uri) {
+                        ImageRequest.Builder(context)
+                            .data(item.uri)
+                            .size(Size(BackdropSourcePx, BackdropSourcePx))
+                            .build()
+                    }
+                    AsyncImage(
+                        model = request,
+                        contentDescription = null,
+                        modifier = backdropModifier,
+                        contentScale = ContentScale.Crop,
+                    )
+                } else {
+                    // The foreground and backdrop can draw the same poster without competing
+                    // MediaStore thumbnail requests for an incoming video.
+                    Image(videoPoster, null, backdropModifier, contentScale = ContentScale.Crop)
                 }
-                AsyncImage(
-                    model = backdropRequest,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .matchParentSize()
-                        .blur(12.dp),
-                )
-                Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.52f)))
+                val hasBackdrop = videoPoster == null ||
+                    videoPoster.state.collectAsState().value is AsyncImagePainter.State.Success
+                if (hasBackdrop) {
+                    Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.52f)))
+                }
             }
 
             // Foreground: the media itself, in its true aspect ratio. ProgressiveImage shows a
             // cached low-res layer instantly and sharpens when the full decode lands — heavy
             // originals (JPEG XL) otherwise leave the card blank for seconds.
-            if (item.isVideo && isTop) {
-                // First-frame poster under the player so there's no flash before playback starts.
-                ProgressiveImage(
-                    item = item,
-                    contentDescription = null,
-                    targetSize = cardTargetSize,
+            if (videoPoster != null) {
+                Image(
+                    painter = videoPoster,
+                    contentDescription = if (isTop) null else item.displayName,
                     modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Fit,
                 )
                 if (playback != null) VideoSurface(state = playback, modifier = Modifier.fillMaxSize())
             } else {

@@ -1,5 +1,6 @@
 package com.whittle.photos.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
@@ -236,11 +237,11 @@ internal fun VideoPage(item: MediaItem, isCurrent: Boolean, soundEnabled: Boolea
                 .padding(bottom = DockContentHeight + if (showCaption) VideoChromeReserve else VideoControlsReserve),
             contentAlignment = Alignment.Center,
         ) {
-            // First-frame poster under the player so there's no flash before playback starts.
-            ProgressiveImage(
-                item = item,
+            Image(
+                painter = rememberVideoPosterPainter(item.uri),
                 contentDescription = item.displayName,
                 modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Fit,
             )
             if (playback != null) {
                 VideoSurface(state = playback, modifier = Modifier.fillMaxSize())

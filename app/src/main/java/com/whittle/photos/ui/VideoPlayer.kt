@@ -1,7 +1,9 @@
 package com.whittle.photos.ui
 
+import android.graphics.Paint
 import android.net.Uri
 import android.view.LayoutInflater
+import android.view.TextureView
 import androidx.annotation.OptIn
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -25,6 +27,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,7 +38,6 @@ import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -50,8 +52,14 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.ui.PlayerView
+import coil3.compose.AsyncImagePainter
+import coil3.compose.rememberAsyncImagePainter
+import coil3.request.ImageRequest
+import coil3.size.Size
 import com.whittle.photos.R
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 
 /** Holds an [ExoPlayer] and observable playback position for scrubbing. */
 @Stable
@@ -88,6 +96,21 @@ class VideoPlaybackState(
 }
 
 private val LocalSharedExoPlayer = staticCompositionLocalOf<Lazy<ExoPlayer>?> { null }
+
+/** One system-sized poster can stay on the card from the stack through playback. */
+@Composable
+internal fun rememberVideoPosterPainter(uri: Uri): AsyncImagePainter {
+    val context = LocalContext.current
+    val request = remember(context, uri) {
+        // A larger request bypasses MediaStore's thumbnail cache and can start another
+        // video decoder just as ExoPlayer is trying to produce the first frame.
+        ImageRequest.Builder(context)
+            .data(uri)
+            .size(Size(1024, 1024))
+            .build()
+    }
+    return rememberAsyncImagePainter(request)
+}
 
 /**
  * Creates (or borrows) a looped, muted-by-default player for [uri] and keeps [VideoPlaybackState]
@@ -192,23 +215,40 @@ internal fun WithSharedExoPlayer(content: @Composable () -> Unit) {
 @OptIn(markerClass = [UnstableApi::class])
 @Composable
 fun VideoSurface(state: VideoPlaybackState, modifier: Modifier = Modifier) {
-    // Stay invisible until the first frame is actually drawn (at the correct
-    // aspect ratio), then fade in — avoids a stretched first frame.
-    val alpha by animateFloatAsState(
-        targetValue = if (state.firstFrameRendered) 1f else 0f,
-        animationSpec = tween(durationMillis = 160),
-        label = "videoAlpha",
-    )
-    AndroidView(
-        factory = { ctx -> LayoutInflater.from(ctx).inflate(R.layout.view_video, null) as PlayerView },
-        update = { it.player = state.player },
-        onRelease = { it.player = null },
-        // A plain tap anywhere on the video toggles play/pause. A drag isn't a tap, so the deck's
-        // swipe still works; the on-screen controls sit on top and handle their own taps.
-        modifier = modifier
-            .pointerInput(state) { detectTapGestures { state.togglePlay() } }
-            .graphicsLayer { this.alpha = alpha },
-    )
+    key(state) {
+        var showVideo by remember { mutableStateOf(false) }
+        LaunchedEffect(state) {
+            snapshotFlow { state.firstFrameRendered }.first { it }
+            // The renderer has queued the frame. Give the TextureView a frame to latch
+            // its buffer before it can cover the poster underneath.
+            withFrameMillis { }
+            showVideo = true
+        }
+        val alpha by animateFloatAsState(
+            targetValue = if (showVideo) 1f else 0f,
+            animationSpec = tween(durationMillis = 120),
+            label = "videoAlpha",
+        )
+        val texturePaint = remember { Paint() }
+        AndroidView(
+            factory = { ctx ->
+                (LayoutInflater.from(ctx).inflate(R.layout.view_video, null) as PlayerView).apply {
+                    player = state.player
+                }
+            },
+            update = { view ->
+                // The TextureView must still draw while its output is transparent so its
+                // SurfaceTexture can be created and start receiving decoded frames.
+                val texture = view.videoSurfaceView as TextureView
+                texturePaint.alpha = (alpha * 255).roundToInt()
+                texture.setLayerPaint(texturePaint)
+                texture.invalidate()
+            },
+            onRelease = { it.player = null },
+            // A tap toggles play/pause. The parent card handles drags.
+            modifier = modifier.pointerInput(state) { detectTapGestures { state.togglePlay() } },
+        )
+    }
 }
 
 /** Play/pause, a scrubber with elapsed/total time, and a mute toggle. Shared by the
