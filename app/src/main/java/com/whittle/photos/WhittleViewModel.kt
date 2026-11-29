@@ -2,6 +2,7 @@ package com.whittle.photos
 
 import android.app.Application
 import android.content.IntentSender
+import android.util.Log
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.snapshots.SnapshotStateList
@@ -12,29 +13,34 @@ import com.whittle.photos.data.Album
 import com.whittle.photos.BuildConfig
 import com.whittle.photos.data.AlbumKind
 import com.whittle.photos.data.AppSettings
+import com.whittle.photos.data.LibraryMarkIds
+import com.whittle.photos.data.MediaAccess
 import com.whittle.photos.data.MediaFilter
 import com.whittle.photos.data.MediaItem
+import com.whittle.photos.data.MediaOp
 import com.whittle.photos.data.MediaOpBatcher
+import com.whittle.photos.data.MediaOpQueue
+import com.whittle.photos.data.MediaOpSource
 import com.whittle.photos.data.OpType
 import com.whittle.photos.data.MediaStoreRepository
 import com.whittle.photos.data.SettingsStore
+import com.whittle.photos.data.mediaAccess
+import com.whittle.photos.data.projectLibraryMarks
 import com.whittle.photos.image.JxlSupport
 import com.whittle.photos.image.jxlDecodeBusy
 import coil3.SingletonImageLoader
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.size.Size
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -60,6 +66,7 @@ data class WhittleUiState(
     // multi-select): `marked` = bin/delete (red), `kept` = keep (green), `favorited` = favourite
     // (yellow). A photo is in at most one of the three.
     val kept: Set<Long> = emptySet(),
+    val unavailableMarks: LibraryMarkIds = LibraryMarkIds.Empty,
     // Direction the restored card should animate in from after a button undo (0 = none).
     val lastUndoDx: Int = 0,
     val lastUndoDy: Int = 0,
@@ -160,17 +167,14 @@ class WhittleViewModel(app: Application) : AndroidViewModel(app) {
      *  them to Home. */
     internal val backStack: SnapshotStateList<Route> = mutableStateListOf(Route.Home)
 
-    // Headroom so a quick burst of silent favourite syncs (with MANAGE_MEDIA) isn't dropped
-    // while the launcher drains them one at a time.
-    private val _mediaOps = MutableSharedFlow<IntentSender>(extraBufferCapacity = 16)
-    val mediaOps = _mediaOps.asSharedFlow()
-    // reconcile = whether onOpCompleted should rebuild the library after this op. Full's per-swipe
-    // trash/untrash sets it false (the deck advances optimistically; the bin batch / Safe set true).
-    private data class PendingOp(val ids: List<Long>, val type: OpType, val reconcile: Boolean)
-    // A FIFO queue rather than a single shared field: two system requests fired in quick
-    // succession (e.g. delete-one then trash-all) each reconcile their own batch when their
-    // dialog returns, instead of the second silently overwriting the first's pending ids.
-    private val pendingOps = ArrayDeque<PendingOp>()
+    internal class MediaOpLaunch(val sender: IntentSender, val operation: MediaOp)
+
+    // Keep the prepared request until a launcher claims it, including during Activity recreation.
+    private val _mediaOpToLaunch = MutableStateFlow<MediaOpLaunch?>(null)
+    internal val mediaOpToLaunch = _mediaOpToLaunch.asStateFlow()
+    private val mediaOpQueue = MediaOpQueue()
+    private var launchedMediaOp: MediaOp? = null
+    private var refreshLibraryAfterMediaOps = false
 
     // --- Batched system media ops (the fix for the "moving item to trash" screen) ---
     //
@@ -195,11 +199,16 @@ class WhittleViewModel(app: Application) : AndroidViewModel(app) {
 
     private val history = ArrayDeque<SwipeRecord>()
     private var hasLoaded = false
+    private var initialLibraryJob: Job? = null
+    private var lastMediaAccess = app.mediaAccess()
+    private var reconcileAccessOnRefresh = false
 
     // Whittle Full only: ids the user trashed during the current deck session (minus any undone).
     // The deck advances optimistically and keeps these in its cached lists; the library is
     // reconciled once when the session ends (endDeckSession), not on every swipe.
     private val sessionTrashedIds = LinkedHashSet<Long>()
+    private val confirmedSessionTrashIds = HashSet<Long>()
+    private val pendingEndedSessionTrashIds = HashSet<Long>()
 
     // Becomes true once the bin has been restored from storage on first load, after which any
     // change to the marked set is persisted. The guard stops the initial empty state from
@@ -207,6 +216,7 @@ class WhittleViewModel(app: Application) : AndroidViewModel(app) {
     private var binRestored = false
 
     companion object {
+        private const val TAG = "WhittleViewModel"
         private var instance: WhittleViewModel? = null
         fun getExistingInstance(): WhittleViewModel? = instance
 
@@ -220,32 +230,15 @@ class WhittleViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         instance = this
-        // Persist the bin (the IDs marked for deletion) whenever it changes, so it survives the
-        // app being closed. Nothing is ever deleted from this — removal only happens through the
-        // system delete dialog.
-        // Debounced (300ms) and offloaded to Dispatchers.IO: rapid card swipes fire many state
-        // updates per second; converting large Set<Long> → Set<String> on the main thread between
-        // each swipe causes preventable jank. The debounce batches rapid swipes into a single
-        // write, and the IO dispatcher keeps the conversion + SharedPreferences.apply() off the
-        // UI thread entirely.
-        // Order matters here. This used to map the mark lists into HashSets BEFORE debouncing, so a
-        // rapid swipe burst rebuilt two O(n) sets per emission on the main dispatcher — the exact
-        // opposite of the intent. Debounce first on the cheap identity of the three collections
-        // (they are replaced wholesale on every change, so reference comparison is a sound change
-        // signal), then do the mapping and the write once, off the main thread.
+        // Batch rapid swipes before converting mark IDs and writing them off the main thread.
         @OptIn(FlowPreview::class)
         viewModelScope.launch {
-            state.map { Triple(it.marked, it.kept, it.favorited) }
-                .distinctUntilChanged { a, b ->
-                    a.first === b.first && a.second === b.second && a.third === b.third
-                }
+            state.distinctUntilChanged { a, b -> a.hasSameMarks(b) }
                 .debounce(300)
-                .collect { (marked, kept, favorited) ->
+                .collect { snapshot ->
                     if (binRestored) {
                         withContext(Dispatchers.IO) {
-                            settingsStore.saveMarkedIds(marked.mapTo(HashSet()) { it.id })
-                            settingsStore.saveKeptIds(kept)
-                            settingsStore.saveFavoritedIds(favorited.mapTo(HashSet()) { it.id })
+                            settingsStore.saveMarks(snapshot.marked, snapshot.kept, snapshot.favorited, snapshot.unavailableMarks)
                         }
                     }
                 }
@@ -253,52 +246,88 @@ class WhittleViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
-        flushPendingMediaOps()
         super.onCleared()
         if (instance == this) instance = null
     }
 
     // --- Library ---
 
-    fun loadLibraryIfNeeded() {
-        if (hasLoaded) return
-        hasLoaded = true
-        reloadLibrary()
+    internal fun onMediaAccessResumed() {
+        val access = getApplication<Application>().mediaAccess()
+        val changed = access != lastMediaAccess
+        lastMediaAccess = access
+        if (access == MediaAccess.None || (changed && !binRestored)) {
+            initialLibraryJob?.cancel()
+            hasLoaded = binRestored
+        }
+        if (access == MediaAccess.None) {
+            libraryRefreshJob?.cancel()
+            loadTrashedJob?.cancel()
+            jxlWarmJob?.cancel()
+            _trashedItems.value = emptyList()
+            _state.update { it.copy(isRefreshing = false) }
+        } else if (!binRestored) {
+            loadLibraryIfNeeded()
+        } else if (changed || access == MediaAccess.Limited) {
+            // The selected set can change while the permission flag stays granted.
+            reconcileAccessOnRefresh = true
+            refreshLibrary(showIndicator = false)
+        }
     }
 
-    fun reloadLibrary() {
-        viewModelScope.launch {
+    fun loadLibraryIfNeeded() {
+        val access = getApplication<Application>().mediaAccess()
+        if (hasLoaded || access == MediaAccess.None) return
+        hasLoaded = true
+        initialLibraryJob = viewModelScope.launch {
             _state.update { it.copy(isLoading = true) }
-            val media = repository.loadMedia()
-            // Grouping/sorting thousands of items is heavy — keep it off the main thread so
-            // the loading spinner stays smooth and we never risk an ANR on a big library.
-            val albums = withContext(Dispatchers.Default) {
-                buildAlbums(filteredMedia(media, _settings.value.mediaFilter))
+            val media = queryLibrary()
+            if (media == null) {
+                hasLoaded = false
+                _state.update { it.copy(isLoading = false) }
+                return@launch
             }
-            // Rehydrate the bin + keep/favourite marks from storage: keep whatever is still in
-            // the library. The mark sets persist so the coloured states survive app restarts.
-            val mediaIds = media.mapTo(HashSet()) { it.id }
-            val savedMarkedIds = settingsStore.loadMarkedIds()
-            val restoredMarked = if (savedMarkedIds.isEmpty()) emptyList() else media.filter { savedMarkedIds.contains(it.id) }
-            val savedFav = settingsStore.loadFavoritedIds()
-            val restoredFavorited = if (savedFav.isEmpty()) emptyList() else media.filter { savedFav.contains(it.id) }
+            val (markIds, pinnedIds) = withContext(Dispatchers.IO) {
+                settingsStore.loadMarks() to settingsStore.loadPinnedAlbumIds()
+            }
+            val marks = withContext(Dispatchers.Default) {
+                projectLibraryMarks(media, markIds, preserveUnavailable = access == MediaAccess.Limited)
+            }
+            val albums = buildCurrentAlbums(media)
+            if (getApplication<Application>().mediaAccess() != access) {
+                hasLoaded = false
+                _state.update { it.copy(isLoading = false) }
+                return@launch
+            }
+            binRestored = true
             _state.update {
                 it.copy(
                     isLoading = false,
                     allMedia = media,
                     albums = albums,
-                    marked = restoredMarked,
-                    kept = settingsStore.loadKeptIds().intersect(mediaIds),
-                    favorited = restoredFavorited,
-                    pinnedAlbumIds = settingsStore.loadPinnedAlbumIds(),
+                    marked = marks.marked,
+                    kept = marks.kept,
+                    favorited = marks.favorited,
+                    unavailableMarks = marks.unavailable,
+                    pinnedAlbumIds = pinnedIds,
                 )
             }
-            binRestored = true
             warmJxlThumbnails(media)
         }
         // Full's home dock shows how much is in the system trash, so keep that list fresh too.
         if (BuildConfig.IS_FULL) loadTrashedItems()
     }
+
+    private suspend fun queryLibrary(): List<MediaItem>? = try {
+        repository.loadMedia()
+    } catch (error: SecurityException) {
+        Log.w(TAG, "Could not read the media library with the current permission", error)
+        null
+    }
+
+    private fun WhittleUiState.hasSameMarks(other: WhittleUiState): Boolean =
+        marked === other.marked && kept === other.kept && favorited === other.favorited &&
+            unavailableMarks === other.unavailableMarks
 
     // A background sweep that decodes a grid thumbnail for every JPEG XL file once. JXL has no
     // system thumbnails and decoding a full-size original takes seconds, so without this the
@@ -307,22 +336,20 @@ class WhittleViewModel(app: Application) : AndroidViewModel(app) {
     private var jxlWarmJob: Job? = null
 
     private fun warmJxlThumbnails(media: List<MediaItem>) {
-        if (!_settings.value.jxlEnabled) return
-        val jxl = media.filter { it.isJxl }
-        if (jxl.isEmpty()) return
         jxlWarmJob?.cancel()
+        if (!_settings.value.jxlEnabled) return
         jxlWarmJob = viewModelScope.launch(Dispatchers.IO) {
             val app = getApplication<Application>()
             val loader = SingletonImageLoader.get(app)
-            for (item in jxl) {
+            for (item in media) {
                 if (!isActive) break
+                if (!item.isJxl) continue
 
-                // Fast check: skip anything whose thumbnail (or anim marker) already exists.
+                // An animation marker doesn't imply that a grid thumbnail has been decoded.
                 val id = item.uri.lastPathSegment
                 if (id != null) {
                     val thumbFile = java.io.File(java.io.File(app.cacheDir, "jxl_thumbs"), "$id.jpg")
-                    val animFile = java.io.File(java.io.File(app.cacheDir, "jxl_previews"), "$id.anim")
-                    if (thumbFile.exists() || animFile.exists()) continue
+                    if (thumbFile.exists()) continue
                 }
 
                 while (jxlDecodeBusy) {
@@ -347,46 +374,116 @@ class WhittleViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Pull-to-refresh: reload media without the full-screen loading state. */
-    fun refreshLibrary() {
-        viewModelScope.launch {
-            _state.update { it.copy(isRefreshing = true) }
-            val start = System.currentTimeMillis()
-            val media = repository.loadMedia()
-            // Diff against the previous library and rebuild the album grouping off the main
-            // thread; all of this is O(n) over every photo and must not block the UI.
+    private var libraryRefreshJob: Job? = null
+    private var albumPulseJob: Job? = null
+
+    /** Reload media without the full-screen loading state. */
+    fun refreshLibrary(showIndicator: Boolean = true) {
+        val app = getApplication<Application>()
+        val access = app.mediaAccess()
+        if (access == MediaAccess.None) return
+        if (!binRestored) {
+            loadLibraryIfNeeded()
+            return
+        }
+        libraryRefreshJob?.cancel()
+        libraryRefreshJob = viewModelScope.launch {
+            _state.update { it.copy(isRefreshing = showIndicator) }
+            val start = android.os.SystemClock.elapsedRealtime()
             val previous = _state.value.allMedia
-            val albums = withContext(Dispatchers.Default) {
-                buildAlbums(filteredMedia(media, _settings.value.mediaFilter))
+            val media = queryLibrary()
+            if (media == null) {
+                _state.update { it.copy(isRefreshing = false) }
+                return@launch
             }
-            val changed = withContext(Dispatchers.Default) {
-                val oldCounts = previous.groupingBy { it.bucketId }.eachCount()
-                val newCounts = media.groupingBy { it.bucketId }.eachCount()
-                newCounts.keys
-                    .filterTo(HashSet()) { (newCounts[it] ?: 0) > (oldCounts[it] ?: 0) }
-                    .also { if (media.size > previous.size) it.add(Album.ALL_ID) }
+            val (changed, mediaIds) = withContext(Dispatchers.Default) {
+                val changedAlbums = if (showIndicator) {
+                    val oldCounts = previous.groupingBy { it.bucketId }.eachCount()
+                    val newCounts = media.groupingBy { it.bucketId }.eachCount()
+                    newCounts.keys.filterTo(HashSet()) { (newCounts[it] ?: 0) > (oldCounts[it] ?: 0) }
+                        .also { if (media.size > previous.size) it.add(Album.ALL_ID) }
+                } else emptySet()
+                changedAlbums to media.mapTo(HashSet()) { it.id }
             }
-            val mediaIds = withContext(Dispatchers.Default) { media.mapTo(HashSet()) { it.id } }
             // Keep the indicator visible long enough to read as a deliberate refresh.
-            val elapsed = System.currentTimeMillis() - start
-            if (elapsed < 700) delay(700 - elapsed)
-            _state.update {
-                it.copy(
+            val elapsed = android.os.SystemClock.elapsedRealtime() - start
+            if (showIndicator && elapsed < 700) delay(700 - elapsed)
+
+            while (true) {
+                val snapshot = _state.value
+                val projected = withContext(Dispatchers.Default) {
+                    val unavailable = snapshot.unavailableMarks
+                    val ids = LibraryMarkIds(
+                        marked = snapshot.marked.mapTo(HashSet(unavailable.marked)) { it.id },
+                        kept = snapshot.kept + unavailable.kept,
+                        favorites = snapshot.favorited.mapTo(HashSet(unavailable.favorites)) { it.id },
+                    )
+                    projectLibraryMarks(media, ids, preserveUnavailable = access == MediaAccess.Limited)
+                }
+                val albums = buildCurrentAlbums(media)
+                if (app.mediaAccess() != access) {
+                    _state.update { it.copy(isRefreshing = false) }
+                    return@launch
+                }
+                val current = _state.value
+                if (current.allMedia !== previous) {
+                    // A system operation changed the library after this query started.
+                    refreshLibrary(showIndicator)
+                    return@launch
+                }
+                if (!current.hasSameMarks(snapshot)) continue
+
+                val updated = current.copy(
                     isRefreshing = false,
                     allMedia = media,
                     albums = albums,
                     recentlyUpdated = changed,
-                    // Drop any marks whose media has since vanished from the library.
-                    marked = it.marked.filter { m -> mediaIds.contains(m.id) },
-                    kept = it.kept.intersect(mediaIds),
-                    favorited = it.favorited.filter { f -> mediaIds.contains(f.id) },
+                    marked = projected.marked,
+                    kept = projected.kept,
+                    favorited = projected.favorited,
+                    unavailableMarks = projected.unavailable,
                 )
+                _state.value = if (reconcileAccessOnRefresh) retainAccessibleSelection(updated, mediaIds) else updated
+                reconcileAccessOnRefresh = false
+                break
             }
             warmJxlThumbnails(media)
-            delay(2000)
-            _state.update { it.copy(recentlyUpdated = emptySet()) }
+            albumPulseJob?.cancel()
+            if (changed.isNotEmpty()) {
+                albumPulseJob = viewModelScope.launch {
+                    delay(2000)
+                    _state.update { it.copy(recentlyUpdated = emptySet()) }
+                }
+            }
         }
         if (BuildConfig.IS_FULL) loadTrashedItems()
+    }
+
+    private fun retainAccessibleSelection(state: WhittleUiState, mediaIds: Set<Long>): WhittleUiState {
+        // A Full swipe intentionally leaves trashed cards in this session so Undo can work.
+        val trashIds = _trashedItems.value.mapTo(HashSet()) { it.id }
+        fun inSession(id: Long) = id in mediaIds ||
+            (id in sessionTrashedIds && (id !in confirmedSessionTrashIds || id in trashIds))
+
+        var removedBeforeIndex = 0
+        val deck = state.deck.filterIndexed { index, item ->
+            val accessible = inSession(item.id)
+            if (!accessible && index < state.currentIndex) removedBeforeIndex++
+            accessible
+        }
+        history.removeAll { !inSession(it.item.id) }
+        if (pendingRemovalItems.any { it.id !in mediaIds && it.id !in trashIds }) cancelRemoval()
+        val (returnDx, returnDy) = history.lastOrNull()?.dir() ?: (0 to 0)
+        val albumIds = state.albums.mapTo(HashSet()) { it.id }
+        return state.copy(
+            deck = deck,
+            currentIndex = (state.currentIndex - removedBeforeIndex).coerceIn(0, deck.size),
+            selectedIds = state.selectedIds.intersect(mediaIds),
+            selectedAlbumIds = state.selectedAlbumIds.intersect(albumIds),
+            historyCount = history.size,
+            returnDx = returnDx,
+            returnDy = returnDy,
+        )
     }
 
     /** Every id carrying a planning mark: binned, kept or favourited — i.e. already decided. */
@@ -435,19 +532,6 @@ class WhittleViewModel(app: Application) : AndroidViewModel(app) {
     fun mediaForAlbum(album: Album): List<MediaItem> {
         val media = filteredMedia(_state.value.allMedia, _settings.value.mediaFilter)
         return if (album.isAll) media else media.filter { it.bucketId == album.id }
-    }
-
-    @Volatile
-    private var cachedAlbumPresenceSet: Set<Long> = emptySet()
-
-    /** Whether [album] has any media under the current filter. Uses memoized lookup set updated
-     *  on background dispatchers to avoid linear main-thread scans over allMedia. */
-    fun hasMediaForAlbum(album: Album): Boolean {
-        val presence = cachedAlbumPresenceSet
-        if (presence.isNotEmpty()) {
-            return presence.contains(album.id)
-        }
-        return _state.value.albums.any { it.id == album.id && it.count > 0 }
     }
 
     /** The synthetic "All media" album for the current filter, if any media exists. */
@@ -589,6 +673,7 @@ class WhittleViewModel(app: Application) : AndroidViewModel(app) {
      *  [restoredBy]) and reverse the system op — pull it back out of the trash, or un-favourite. */
     private fun undoFull(reentry: Boolean) {
         val record = history.removeLastOrNull() ?: return
+        val restoreTrashedItem = record.marked && sessionTrashedIds.remove(record.item.id)
         val beforeFav = _state.value.favorited
         val (rdx, rdy) = history.lastOrNull()?.dir() ?: (0 to 0)
         val (sentDx, sentDy) = record.dir()
@@ -598,7 +683,7 @@ class WhittleViewModel(app: Application) : AndroidViewModel(app) {
                     lastUndoDx = if (reentry) sentDx else 0, lastUndoDy = if (reentry) sentDy else 0,
                     returnDx = rdx, returnDy = rdy, historyCount = history.size,
                 )
-            if (record.marked) st = st.copy(trashedTotal = (st.trashedTotal - 1).coerceAtLeast(0))
+            if (restoreTrashedItem) st = st.copy(trashedTotal = (st.trashedTotal - 1).coerceAtLeast(0))
             st
         }
         // Mirror favourite add/remove to the system gallery (e.g. undoing a swipe-up un-favourites).
@@ -606,8 +691,7 @@ class WhittleViewModel(app: Application) : AndroidViewModel(app) {
         // A left-swipe (marked) sent the photo to the system trash — pull it back out. If it is
         // still sitting in the un-flushed batch this cancels the trash outright, so a quick undo
         // costs nothing and the system is never told anything happened.
-        if (record.marked) {
-            sessionTrashedIds.remove(record.item.id)
+        if (restoreTrashedItem) {
             enqueueMediaOp(OpType.Untrash, listOf(record.item))
         }
     }
@@ -618,24 +702,31 @@ class WhittleViewModel(app: Application) : AndroidViewModel(app) {
         // Leaving the deck: get every queued trash/favourite out to the system now, while the
         // navigation animation covers the (task-behind) system request.
         flushPendingMediaOps()
-        if (sessionTrashedIds.isEmpty()) return
         val ids = sessionTrashedIds.toHashSet()
+        val confirmed = ids.intersect(confirmedSessionTrashIds)
+        ids.filterTo(pendingEndedSessionTrashIds) { it !in confirmed }
         sessionTrashedIds.clear()
+        confirmedSessionTrashIds.clear()
+        if (ids.isEmpty()) return
         // Remove from the cached library immediately (cheap) so the next session can't re-show
-        // them; rebuild the heavier album groupings off the main thread.
+        // them. Preserve favourite marks until MediaStore confirms each requested trash action.
         _state.update { s ->
             s.copy(
                 allMedia = s.allMedia.filterNot { ids.contains(it.id) },
-                favorited = s.favorited.filterNot { ids.contains(it.id) },
+                favorited = if (confirmed.isEmpty()) s.favorited else s.favorited.filterNot { it.id in confirmed },
             )
         }
-        viewModelScope.launch(Dispatchers.Default) {
-            val newAlbums = buildAlbums(filteredMedia(_state.value.allMedia, _settings.value.mediaFilter))
-            _state.update { s ->
-                s.copy(albums = newAlbums, activeAlbum = s.activeAlbum?.let { a -> newAlbums.find { it.id == a.id } } ?: s.activeAlbum)
+        viewModelScope.launch {
+            while (true) {
+                val media = _state.value.allMedia
+                val filter = _settings.value.mediaFilter
+                val newAlbums = withContext(Dispatchers.Default) { buildAlbums(filteredMedia(media, filter)) }
+                if (_state.value.allMedia !== media || _settings.value.mediaFilter != filter) continue
+                _state.update { s ->
+                    s.copy(albums = newAlbums, activeAlbum = s.activeAlbum?.let { a -> newAlbums.find { it.id == a.id } })
+                }
+                break
             }
-            // Refresh the trash list so the home dock's count reflects what we just trashed.
-            loadTrashedItems()
         }
     }
 
@@ -805,7 +896,7 @@ class WhittleViewModel(app: Application) : AndroidViewModel(app) {
             flushPendingMediaOps()
             val targets = selectionTargets()
             _state.update { it.copy(selectedIds = emptySet(), selectedAlbumIds = emptySet()) }
-            emitMediaOp(OpType.Trash, targets, reconcile = true)
+            queueMediaOp(OpType.Trash, targets)
             return
         }
         applyMark(Mark.Delete)
@@ -887,31 +978,51 @@ class WhittleViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * Send every queued swipe-driven op now. Called when the flush timer expires, when the user
-     * leaves the deck, and when the app is backgrounded (so nothing is lost if the process dies).
+     * leaves the deck, and when the Activity pauses.
      * Safe to call at any time, including when there is nothing queued.
      */
     fun flushPendingMediaOps() {
         batchFlushJob?.cancel()
         batchFlushJob = null
-        for ((type, items) in opBatcher.drain()) emitMediaOp(type, items, reconcile = false)
+        for ((type, items) in opBatcher.drain()) queueMediaOp(type, items, MediaOpSource.Swipe)
     }
 
-    /** Builds the system request for [items] of the given [type] and emits it for the UI to launch. */
-    private fun emitMediaOp(type: OpType, items: List<MediaItem>, reconcile: Boolean = true) {
+    private fun queueMediaOp(type: OpType, items: List<MediaItem>, source: MediaOpSource = MediaOpSource.Library) {
         if (items.isEmpty()) return
-        val sender = runCatching {
-            val uris = items.map { it.uri }
-            when (type) {
-                OpType.Delete -> repository.createDeleteIntentSender(uris)
-                OpType.Trash -> repository.createTrashIntentSender(uris, trashed = true)
-                OpType.Untrash -> repository.createTrashIntentSender(uris, trashed = false)
-                OpType.Favorite -> repository.createFavoriteIntentSender(uris, favorite = true)
-                OpType.Unfavorite -> repository.createFavoriteIntentSender(uris, favorite = false)
+        mediaOpQueue.enqueue(MediaOp(type, items, source))
+        prepareNextMediaOp()
+    }
+
+    private fun prepareNextMediaOp() {
+        val operation = mediaOpQueue.next() ?: return
+        viewModelScope.launch {
+            val sender = try {
+                withContext(Dispatchers.IO) {
+                    val uris = operation.items.map { it.uri }
+                    when (operation.type) {
+                        OpType.Delete -> repository.createDeleteIntentSender(uris)
+                        OpType.Trash -> repository.createTrashIntentSender(uris, trashed = true)
+                        OpType.Untrash -> repository.createTrashIntentSender(uris, trashed = false)
+                        OpType.Favorite -> repository.createFavoriteIntentSender(uris, favorite = true)
+                        OpType.Unfavorite -> repository.createFavoriteIntentSender(uris, favorite = false)
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: RuntimeException) {
+                Log.w(TAG, "Could not prepare MediaStore ${operation.type} request", error)
+                finishMediaOp(operation, success = false)
+                return@launch
             }
-        }.getOrNull() ?: return
-        // Only record the pending batch once the request is actually queued for launch, so the
-        // FIFO queue stays aligned one-to-one with the dialogs the user will see.
-        if (_mediaOps.tryEmit(sender)) pendingOps.addLast(PendingOp(items.map { it.id }, type, reconcile))
+            _mediaOpToLaunch.value = MediaOpLaunch(sender, operation)
+        }
+    }
+
+    internal fun claimMediaOp(request: MediaOpLaunch): Boolean {
+        if (_mediaOpToLaunch.value !== request) return false
+        launchedMediaOp = request.operation
+        _mediaOpToLaunch.value = null
+        return true
     }
 
     /** Restore every item from the bin. */
@@ -982,7 +1093,7 @@ class WhittleViewModel(app: Application) : AndroidViewModel(app) {
                 sizeBytes = items.sumOf { it.sizeBytes },
             )
         } else {
-            emitMediaOp(type, items)
+            queueMediaOp(type, items)
         }
     }
 
@@ -992,7 +1103,7 @@ class WhittleViewModel(app: Application) : AndroidViewModel(app) {
         val type = pendingRemovalType
         pendingRemovalItems = emptyList()
         _confirmRequest.value = null
-        emitMediaOp(type, items)
+        queueMediaOp(type, items)
     }
 
     /** The user dismissed the in-app delete/trash confirmation. */
@@ -1002,36 +1113,105 @@ class WhittleViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun onOpCompleted(success: Boolean) {
-        // Dequeue this dialog's own batch (FIFO matches the order the dialogs were launched).
-        val op = pendingOps.removeFirstOrNull() ?: return
-        if (!success || op.ids.isEmpty()) return
+        val operation = launchedMediaOp ?: return
+        launchedMediaOp = null
+        viewModelScope.launch {
+            finishMediaOp(operation, success)
+        }
+    }
 
-        // Favourite ops only flip the system gallery flag; the in-app yellow mark was already
-        // applied optimistically, and nothing leaves the library — so there's nothing to reconcile.
-        if (op.type == OpType.Favorite || op.type == OpType.Unfavorite) return
-        // Optimistic ops (Full's batched trash/untrash) keep their own deck/history state and must
-        // NOT have their history pruned or the library rebuilt here. They do move items in or out
-        // of the system trash though, so re-read it — that's what the home dock's count shows.
-        if (!op.reconcile) {
-            if (BuildConfig.IS_FULL && (op.type == OpType.Trash || op.type == OpType.Untrash)) {
+    private suspend fun finishMediaOp(operation: MediaOp, success: Boolean) {
+        if (success) {
+            when (operation.source) {
+                MediaOpSource.Library -> {
+                    removeFromLibrary(operation.items.mapTo(HashSet()) { it.id })
+                    if (BuildConfig.IS_FULL && operation.type == OpType.Trash) loadTrashedItems()
+                }
+                MediaOpSource.Swipe -> reconcileSwipeMediaOp(operation)
+                MediaOpSource.SystemTrash -> {
+                    val ids = operation.items.mapTo(HashSet()) { it.id }
+                    _trashedItems.update { items -> items.filterNot { it.id in ids } }
+                    loadTrashedItems()
+                    if (operation.type == OpType.Untrash) {
+                        trashDirty = true
+                        if (Route.Bin !in backStack) onLeaveTrash()
+                    }
+                }
+            }
+        }
+        val unfinished = mediaOpQueue.complete(operation, success)
+        if (unfinished.isNotEmpty() && operation.source == MediaOpSource.Swipe) {
+            if (operation.type == OpType.Trash) {
+                val failedCount = unfinished.count { item ->
+                    val active = item.id !in confirmedSessionTrashIds && sessionTrashedIds.remove(item.id)
+                    val ended = pendingEndedSessionTrashIds.remove(item.id)
+                    active || ended
+                }
+                if (failedCount > 0) _state.update { it.copy(trashedTotal = (it.trashedTotal - failedCount).coerceAtLeast(0)) }
+            }
+            if (operation.type == OpType.Trash || operation.type == OpType.Untrash) {
+                // The deck may have ended while the prompt was up and hidden the requested items.
+                refreshLibraryAfterMediaOps = true
+            }
+        }
+        refreshLibraryWhenMediaOpsFinish()
+        prepareNextMediaOp()
+    }
+
+    private fun reconcileSwipeMediaOp(operation: MediaOp) {
+        when (operation.type) {
+            OpType.Trash -> {
+                val ended = HashSet<Long>()
+                for (item in operation.items) {
+                    if (pendingEndedSessionTrashIds.remove(item.id)) {
+                        ended.add(item.id)
+                    } else {
+                        // An undo may be queued before this result. Remember the actual state in
+                        // case a second swipe cancels that undo before it reaches MediaStore.
+                        confirmedSessionTrashIds.add(item.id)
+                    }
+                }
+                if (ended.isNotEmpty()) {
+                    _state.update { s -> s.copy(favorited = s.favorited.filterNot { it.id in ended }) }
+                }
                 loadTrashedItems()
             }
-            return
-        }
-        val ids = op.ids.toHashSet()
-        history.removeAll { ids.contains(it.item.id) }
-        viewModelScope.launch {
-            // Rebuilding the whole library + album grouping after a delete is O(n); do it off
-            // the main thread so the screen the user lands back on doesn't hitch.
-            val media = _state.value.allMedia
-            val newAll = withContext(Dispatchers.Default) { media.filterNot { ids.contains(it.id) } }
-            val newAlbums = withContext(Dispatchers.Default) {
-                buildAlbums(filteredMedia(newAll, _settings.value.mediaFilter))
+            OpType.Untrash -> {
+                operation.items.forEach { confirmedSessionTrashIds.remove(it.id) }
+                loadTrashedItems()
             }
+            else -> Unit
+        }
+    }
+
+    private fun refreshLibraryWhenMediaOpsFinish() {
+        if (refreshLibraryAfterMediaOps && mediaOpQueue.isEmpty) {
+            refreshLibraryAfterMediaOps = false
+            refreshLibrary()
+        }
+    }
+
+    private suspend fun removeFromLibrary(ids: Set<Long>) {
+        while (true) {
+            val media = _state.value.allMedia
+            val filter = _settings.value.mediaFilter
+            val (newAll, newAlbums) = withContext(Dispatchers.Default) {
+                val remaining = media.filterNot { it.id in ids }
+                remaining to buildAlbums(filteredMedia(remaining, filter))
+            }
+            // A refresh may have changed the query results while we rebuilt the albums.
+            if (_state.value.allMedia !== media || _settings.value.mediaFilter != filter) continue
+
+            history.removeAll { it.item.id in ids }
             _state.update { s ->
-                val removedBeforeIndex = s.deck.take(s.currentIndex).count { ids.contains(it.id) }
+                var removedBeforeIndex = 0
+                val deck = s.deck.filterIndexed { index, item ->
+                    val removed = item.id in ids
+                    if (removed && index < s.currentIndex) removedBeforeIndex++
+                    !removed
+                }
                 s.copy(
-                    deck = s.deck.filterNot { ids.contains(it.id) },
+                    deck = deck,
                     currentIndex = (s.currentIndex - removedBeforeIndex).coerceAtLeast(0),
                     allMedia = newAll,
                     albums = newAlbums,
@@ -1045,6 +1225,7 @@ class WhittleViewModel(app: Application) : AndroidViewModel(app) {
                     historyCount = history.size,
                 )
             }
+            return
         }
     }
 
@@ -1061,12 +1242,20 @@ class WhittleViewModel(app: Application) : AndroidViewModel(app) {
     fun setTrashSort(sort: TrashSort) { _trashSort.value = sort }
     // Something was restored/deleted in the trash viewer, so the main library needs a refresh on exit.
     private var trashDirty = false
+    private var loadTrashedJob: Job? = null
 
     fun loadTrashedItems() {
-        viewModelScope.launch {
+        if (!BuildConfig.IS_FULL) return
+        loadTrashedJob?.cancel()
+        loadTrashedJob = viewModelScope.launch {
             _trashLoading.value = true
-            _trashedItems.value = repository.loadTrashed()
-            _trashLoading.value = false
+            try {
+                _trashedItems.value = repository.loadTrashed()
+            } catch (error: SecurityException) {
+                Log.w(TAG, "Could not read the MediaStore trash", error)
+            } finally {
+                if (isActive) _trashLoading.value = false
+            }
         }
     }
 
@@ -1074,27 +1263,22 @@ class WhittleViewModel(app: Application) : AndroidViewModel(app) {
     fun restoreFromSystemTrash(items: List<MediaItem>) {
         if (items.isEmpty()) return
         flushPendingMediaOps()
-        val ids = items.mapTo(HashSet()) { it.id }
-        _trashedItems.update { list -> list.filterNot { ids.contains(it.id) } }
-        trashDirty = true
-        emitMediaOp(OpType.Untrash, items, reconcile = false)
+        queueMediaOp(OpType.Untrash, items, MediaOpSource.SystemTrash)
     }
 
     /** Permanently delete photos straight from the system trash (silent with MANAGE_MEDIA). */
     fun deleteFromSystemTrash(items: List<MediaItem>) {
         if (items.isEmpty()) return
         flushPendingMediaOps()
-        val ids = items.mapTo(HashSet()) { it.id }
-        _trashedItems.update { list -> list.filterNot { ids.contains(it.id) } }
-        trashDirty = true
-        emitMediaOp(OpType.Delete, items, reconcile = false)
+        queueMediaOp(OpType.Delete, items, MediaOpSource.SystemTrash)
     }
 
     /** Leaving the trash viewer: if anything changed, refresh the library so restored items reappear. */
     fun onLeaveTrash() {
         if (!trashDirty) return
         trashDirty = false
-        refreshLibrary()
+        refreshLibraryAfterMediaOps = true
+        refreshLibraryWhenMediaOpsFinish()
     }
 
     fun toggleSound() {
@@ -1133,11 +1317,16 @@ class WhittleViewModel(app: Application) : AndroidViewModel(app) {
         JxlSupport.cacheMaxBytes = clamped * 1024L * 1024L
     }
 
+    private var albumFilterJob: Job? = null
+
     fun setMediaFilter(filter: MediaFilter) {
+        if (_settings.value.mediaFilter == filter) return
         mutateSettings { it.copy(mediaFilter = filter) }
-        viewModelScope.launch {
+        albumFilterJob?.cancel()
+        albumFilterJob = viewModelScope.launch {
             val media = _state.value.allMedia
             val newAlbums = withContext(Dispatchers.Default) { buildAlbums(filteredMedia(media, filter)) }
+            if (_state.value.allMedia !== media) return@launch
             _state.update { s ->
                 s.copy(albums = newAlbums, activeAlbum = s.activeAlbum?.let { a -> newAlbums.find { it.id == a.id } })
             }
@@ -1178,16 +1367,17 @@ class WhittleViewModel(app: Application) : AndroidViewModel(app) {
         MediaFilter.VideosOnly -> media.filter { it.isVideo }
     }
 
-    /**
-     * [updatePresence] false builds a throwaway view of the albums (see [albumsExcludingSorted])
-     * without disturbing the memoized "does this album have anything in it" lookup, which must
-     * keep describing the real library.
-     */
-    private fun buildAlbums(media: List<MediaItem>, updatePresence: Boolean = true): List<Album> {
-        if (media.isEmpty()) {
-            if (updatePresence) cachedAlbumPresenceSet = emptySet()
-            return emptyList()
+    private suspend fun buildCurrentAlbums(media: List<MediaItem>): List<Album> {
+        while (true) {
+            val filter = _settings.value.mediaFilter
+            val albums = withContext(Dispatchers.Default) { buildAlbums(filteredMedia(media, filter)) }
+            // A filter change during a refresh must win over the query's earlier snapshot.
+            if (_settings.value.mediaFilter == filter) return albums
         }
+    }
+
+    private fun buildAlbums(media: List<MediaItem>): List<Album> {
+        if (media.isEmpty()) return emptyList()
 
         // Single pass over the media list to gather all metadata: bucket IDs, names,
         // photo/video counts, and total sizes.
@@ -1251,16 +1441,12 @@ class WhittleViewModel(app: Application) : AndroidViewModel(app) {
         val screenshots = folders.filter { it.kind == AlbumKind.Screenshots }
         val others = folders.filter { it.kind == AlbumKind.Folder }
 
-        val result = buildList {
+        return buildList {
             add(all)
             addAll(camera)
             addAll(screenshots)
             addAll(others)
         }
-        if (updatePresence) {
-            cachedAlbumPresenceSet = result.filter { it.count > 0 }.mapTo(HashSet()) { it.id }
-        }
-        return result
     }
 
     private class AlbumStats(

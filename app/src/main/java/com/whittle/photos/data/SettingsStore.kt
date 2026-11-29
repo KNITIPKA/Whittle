@@ -39,33 +39,30 @@ class SettingsStore(context: Context) {
             .apply()
     }
 
-    /** IDs of media the user has marked for deletion (the bin), persisted so the bin survives
-     *  closing the app — the actual files are only ever removed via the system delete dialog. */
-    fun loadMarkedIds(): Set<Long> =
-        prefs.getStringSet(KEY_MARKED, emptySet())
-            ?.mapNotNullTo(HashSet()) { it.toLongOrNull() }
-            ?: emptySet()
+    fun loadMarks(): LibraryMarkIds = LibraryMarkIds(
+        marked = loadIds(KEY_MARKED),
+        kept = loadIds(KEY_KEPT),
+        favorites = loadIds(KEY_FAVORITED),
+    )
 
-    fun saveMarkedIds(ids: Set<Long>) {
-        // getStringSet's set must not be mutated, so always store a fresh copy.
-        prefs.edit().putStringSet(KEY_MARKED, ids.mapTo(HashSet()) { it.toString() }).apply()
+    /** Save the mutually exclusive planning marks together so a file can't reload with two marks. */
+    fun saveMarks(
+        marked: List<MediaItem>,
+        kept: Set<Long>,
+        favorited: List<MediaItem>,
+        unavailable: LibraryMarkIds,
+    ) {
+        prefs.edit()
+            .putStringSet(KEY_MARKED, marked.mapTo(unavailable.marked.stringIds()) { it.id.toString() })
+            .putStringSet(KEY_KEPT, kept.mapTo(unavailable.kept.stringIds()) { it.toString() })
+            .putStringSet(KEY_FAVORITED, favorited.mapTo(unavailable.favorites.stringIds()) { it.id.toString() })
+            .apply()
     }
 
-    /** IDs marked "keep" (green) in the gallery / by a right-swipe, persisted across restarts. */
-    fun loadKeptIds(): Set<Long> =
-        prefs.getStringSet(KEY_KEPT, emptySet())?.mapNotNullTo(HashSet()) { it.toLongOrNull() } ?: emptySet()
+    private fun Set<Long>.stringIds(): HashSet<String> = mapTo(HashSet()) { it.toString() }
 
-    fun saveKeptIds(ids: Set<Long>) {
-        prefs.edit().putStringSet(KEY_KEPT, ids.mapTo(HashSet()) { it.toString() }).apply()
-    }
-
-    /** IDs marked "favourite" (yellow), persisted across restarts. */
-    fun loadFavoritedIds(): Set<Long> =
-        prefs.getStringSet(KEY_FAVORITED, emptySet())?.mapNotNullTo(HashSet()) { it.toLongOrNull() } ?: emptySet()
-
-    fun saveFavoritedIds(ids: Set<Long>) {
-        prefs.edit().putStringSet(KEY_FAVORITED, ids.mapTo(HashSet()) { it.toString() }).apply()
-    }
+    private fun loadIds(key: String): Set<Long> =
+        prefs.getStringSet(key, emptySet())?.mapNotNullTo(HashSet()) { it.toLongOrNull() } ?: emptySet()
 
     /** Bucket IDs of albums the user pinned to the top of the home screen. */
     fun loadPinnedAlbumIds(): Set<Long> =

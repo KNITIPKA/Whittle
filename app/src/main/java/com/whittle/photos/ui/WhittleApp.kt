@@ -4,10 +4,10 @@ import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import kotlinx.coroutines.CancellationException
@@ -52,7 +52,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityOptionsCompat
-import androidx.core.content.ContextCompat
 import com.whittle.photos.theme.Motion
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -63,7 +62,9 @@ import com.whittle.photos.ConfirmRequest
 import com.whittle.photos.R
 import com.whittle.photos.WhittleViewModel
 import com.whittle.photos.data.Album
+import com.whittle.photos.data.MediaAccess
 import com.whittle.photos.data.MediaItem
+import com.whittle.photos.data.mediaAccess
 
 internal sealed interface Route {
     data object Home : Route
@@ -112,30 +113,32 @@ fun WhittleApp(viewModel: WhittleViewModel = viewModel()) {
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
-    ) { hasMediaAccess = context.hasMediaAccess() }
+    ) {
+        hasMediaAccess = context.hasMediaAccess()
+        viewModel.onMediaAccessResumed()
+    }
 
     val opLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult(),
     ) { result -> viewModel.onOpCompleted(result.resultCode == Activity.RESULT_OK) }
 
-    LaunchedEffect(Unit) {
-        viewModel.mediaOps.collect { sender ->
-            opLauncher.launch(
-                IntentSenderRequest.Builder(sender)
-                    // The request needs write access to the media it is about to trash/favourite.
-                    .setFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION, 0)
-                    .build(),
-                // Launch MediaProvider's activity BEHIND ours. With MANAGE_MEDIA granted it needs
-                // no input from the user, but it still starts a real activity — and in front, that
-                // is the "moving item to trash" panel that used to cover the deck mid-sort. Behind
-                // the task it does its work invisibly. (Same approach ReFra takes.)
-                ActivityOptionsCompat.makeTaskLaunchBehind(),
-            )
+    LaunchedEffect(viewModel) {
+        viewModel.mediaOpToLaunch.collect { request ->
+            if (request == null || !viewModel.claimMediaOp(request)) return@collect
+            // Safe needs the platform confirmation. Full can send its silent requests behind the app.
+            val options = if (favoritesEnabled) ActivityOptionsCompat.makeTaskLaunchBehind() else null
+            try {
+                opLauncher.launch(IntentSenderRequest.Builder(request.sender).build(), options)
+            } catch (error: RuntimeException) {
+                Log.w("WhittleApp", "Could not launch the MediaStore request", error)
+                viewModel.onOpCompleted(success = false)
+            }
         }
     }
 
     LifecycleResumeEffect(Unit) {
         hasMediaAccess = context.hasMediaAccess()
+        viewModel.onMediaAccessResumed()
         viewModel.refreshFavoritesEnabled()
         onPauseOrDispose {
             // Going to the background: send any batched trash/favourite requests now rather than
@@ -235,11 +238,6 @@ private fun NavHost(viewModel: WhittleViewModel, favoritesEnabled: Boolean) {
         viewModel.startSession(all, sortableMedia(all))
         navigate(Route.Deck)
     }
-    fun startSortingAlbum(album: Album) {
-        viewModel.startSession(album, sortMedia(sortableMedia(album), settings.sortOrder))
-        navigate(Route.Deck)
-    }
-
     val backProgress = remember { androidx.compose.animation.core.Animatable(0f) }
 
     PredictiveBackHandler(enabled = backStack.size > 1) { backEvent ->
@@ -256,16 +254,12 @@ private fun NavHost(viewModel: WhittleViewModel, favoritesEnabled: Boolean) {
     }
 
     val current = backStack.last()
+    val albumDockActions = remember(current) { AlbumDockActions() }
     val context = LocalContext.current
 
     LaunchedEffect(current) {
         val activity = context as? MainActivity
         activity?.setHdrModeEnabled(current == Route.Deck)
-    }
-    val isSelectionActive = when (current) {
-        Route.Home -> ui.albumSelectionActive
-        is Route.AlbumDetail -> ui.selectionActive || ui.manualSelectionActive
-        else -> false
     }
     val dockMode = when (current) {
         Route.Home -> if (ui.albumSelectionActive) DockMode.Select else DockMode.Browse
@@ -281,26 +275,14 @@ private fun NavHost(viewModel: WhittleViewModel, favoritesEnabled: Boolean) {
         is Route.TrashDetail -> DockMode.Trash
         else -> DockMode.Hidden
     }
-    val startEnabled = when (val c = current) {
+    val startEnabled = when (current) {
         Route.Home -> viewModel.allAlbum() != null
-        // Scanning the whole library is O(n); cache it per album/library/filter so the check
-        // doesn't rerun on every recomposition (e.g. each selection toggle).
-        is Route.AlbumDetail -> remember(c.album.id, ui.allMedia, settings.mediaFilter) {
-            viewModel.hasMediaForAlbum(c.album)
-        }
+        is Route.AlbumDetail -> albumDockActions.startEnabled
         else -> false
     }
-    val onStart: () -> Unit = when (val c = current) {
+    val onStart: () -> Unit = when (current) {
         Route.Home -> ({ startSortingAll() })
-        is Route.AlbumDetail -> {
-            if (ui.manualSelectionActive && !ui.selectionActive) {
-                // Materialise the album's items only when the button is actually tapped —
-                // doing it here ran a full filter+sort on every recomposition while selecting.
-                ({ viewModel.toggleSelectAll(sortMedia(viewModel.mediaForAlbum(c.album), settings.sortOrder)) })
-            } else {
-                ({ startSortingAlbum(c.album) })
-            }
-        }
+        is Route.AlbumDetail -> ({ albumDockActions.onStart() })
         else -> ({})
     }
 
@@ -349,8 +331,10 @@ private fun NavHost(viewModel: WhittleViewModel, favoritesEnabled: Boolean) {
                     is Route.AlbumDetail -> AlbumScreen(
                         viewModel = viewModel,
                         album = route.album,
+                        dockActions = albumDockActions.takeIf { route == current },
                         onBack = { pop() },
                         onStartSorting = { navigate(Route.Deck) },
+                        onOpenBinItem = { navigate(Route.BinDetail(it.id)) },
                     )
 
                     Route.Deck -> SwipeDeckScreen(
@@ -500,17 +484,4 @@ private fun mediaPermissions(): Array<String> = buildList {
     }
 }.toTypedArray()
 
-internal fun Context.hasMediaAccess(): Boolean {
-    fun granted(permission: String) =
-        ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
-
-    if (granted(Manifest.permission.READ_MEDIA_IMAGES) && granted(Manifest.permission.READ_MEDIA_VIDEO)) {
-        return true
-    }
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
-        granted(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
-    ) {
-        return true
-    }
-    return false
-}
+internal fun Context.hasMediaAccess(): Boolean = mediaAccess() != MediaAccess.None
