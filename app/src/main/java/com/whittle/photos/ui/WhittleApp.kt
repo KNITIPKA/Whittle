@@ -275,14 +275,28 @@ private fun NavHost(viewModel: WhittleViewModel, favoritesEnabled: Boolean) {
         is Route.TrashDetail -> DockMode.Trash
         else -> DockMode.Hidden
     }
+    val albumAction = albumDockAction(ui.manualSelectionActive, ui.selectionActive)
     val startEnabled = when (current) {
         Route.Home -> viewModel.allAlbum() != null
-        is Route.AlbumDetail -> albumDockActions.startEnabled
+        is Route.AlbumDetail -> {
+            val hideReviewed = !settings.showIndicators
+            val marked = if (hideReviewed || albumAction == AlbumDockAction.Sort) ui.marked else emptyList()
+            val kept = if (hideReviewed) ui.kept else emptySet()
+            val favorites = if (hideReviewed && favoritesEnabled) ui.favorited else emptyList()
+            val library = ui.allMedia
+            val filter = settings.mediaFilter
+            remember(current.album, library, filter, marked, kept, favorites) {
+                val excluded = marked.mapTo(HashSet()) { it.id }
+                excluded.addAll(kept)
+                favorites.mapTo(excluded) { it.id }
+                library.any { it.matchesAlbum(current.album, filter) && it.id !in excluded }
+            }
+        }
         else -> false
     }
     val onStart: () -> Unit = when (current) {
         Route.Home -> ({ startSortingAll() })
-        is Route.AlbumDetail -> ({ albumDockActions.onStart() })
+        is Route.AlbumDetail -> ({ albumDockActions.request(albumAction) })
         else -> ({})
     }
 

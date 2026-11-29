@@ -78,7 +78,6 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -149,10 +148,20 @@ internal class AlbumGridData(
     }
 }
 
+internal enum class AlbumDockAction { Sort, SelectAll }
+
 @Stable
 internal class AlbumDockActions {
-    var startEnabled by mutableStateOf(false)
-    var onStart: () -> Unit = {}
+    var pendingAction by mutableStateOf<AlbumDockAction?>(null)
+        private set
+
+    fun request(action: AlbumDockAction) {
+        pendingAction = action
+    }
+
+    fun clear() {
+        pendingAction = null
+    }
 }
 
 /**
@@ -315,8 +324,9 @@ internal fun AlbumScreen(
         gridSource,
     ) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            val bucketItems = if (album.isAll) library else library.filter { it.bucketId == album.id }
-            val items = filterMedia(bucketItems, mediaFilter)
+            val items = if (album.isAll && mediaFilter == MediaFilter.All) library else {
+                library.filter { it.matchesAlbum(album, mediaFilter) }
+            }
             val visibleItems = if (hideSorted) {
                 items.filterNot { item ->
                     item.id in hiddenMarkedIds || item.id in hiddenKeptIds || item.id in hiddenFavoritedIds
@@ -357,20 +367,24 @@ internal fun AlbumScreen(
     // Keep the previous grid visible during a reorder or filter change without letting its old
     // items feed the next selection or deck.
     val gridIsCurrent = processedData.source === gridSource
-    val canSort = remember(sorted, markedIds) { sorted.any { it.id !in markedIds } }
     fun startFrom(item: MediaItem?) {
         viewModel.startSession(album, sorted, item)
         onStartSorting()
     }
 
-    SideEffect {
-        dockActions?.let { actions ->
-            val selectAll = manualSelectionMode && !selectionMode
-            actions.startEnabled = gridIsCurrent && (if (selectAll) sorted.isNotEmpty() else canSort)
-            actions.onStart = {
-                if (actions.startEnabled) {
-                    if (selectAll) viewModel.toggleSelectAll(sorted) else startFrom(null)
-                }
+    // A tap during the album transition waits for its current items. Grouping the grid
+    // in the background doesn't make a sortable album temporarily unavailable.
+    val pendingAction = dockActions?.pendingAction
+    val currentAction = albumDockAction(manualSelectionMode, selectionMode)
+    LaunchedEffect(dockActions, pendingAction, gridIsCurrent, currentAction, selectionMode) {
+        if (dockActions == null || pendingAction == null) return@LaunchedEffect
+        if (pendingAction != currentAction || selectionMode) {
+            dockActions.clear()
+        } else if (gridIsCurrent) {
+            dockActions.clear()
+            when (pendingAction) {
+                AlbumDockAction.Sort -> if (sorted.any { it.id !in markedIds }) startFrom(null)
+                AlbumDockAction.SelectAll -> viewModel.toggleSelectAll(sorted)
             }
         }
     }
@@ -522,7 +536,7 @@ internal fun AlbumScreen(
         },
         containerColor = MaterialTheme.colorScheme.background,
     ) { innerPadding ->
-        if (sorted.isEmpty()) {
+        if (gridIsCurrent && sorted.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(innerPadding), Alignment.Center) {
                 Text(
                     stringResource(R.string.album_empty),
@@ -530,7 +544,7 @@ internal fun AlbumScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-        } else {
+        } else if (sorted.isNotEmpty()) {
             Box(Modifier.fillMaxSize()) {
                 LazyVerticalGrid(
                     state = gridState,
@@ -1015,6 +1029,16 @@ internal fun filterMedia(items: List<MediaItem>, filter: MediaFilter): List<Medi
     MediaFilter.PhotosOnly -> items.filter { !it.isVideo }
     MediaFilter.VideosOnly -> items.filter { it.isVideo }
 }
+
+internal fun MediaItem.matchesAlbum(album: Album, filter: MediaFilter): Boolean =
+    (album.isAll || bucketId == album.id) && when (filter) {
+        MediaFilter.All -> true
+        MediaFilter.PhotosOnly -> !isVideo
+        MediaFilter.VideosOnly -> isVideo
+    }
+
+internal fun albumDockAction(manualSelection: Boolean, hasSelection: Boolean): AlbumDockAction =
+    if (manualSelection && !hasSelection) AlbumDockAction.SelectAll else AlbumDockAction.Sort
 
 @Composable
 internal fun sortLabel(order: SortOrder): String = stringResource(
