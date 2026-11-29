@@ -1,14 +1,17 @@
 package com.whittle.photos.ui
 
-import android.graphics.Paint
 import android.net.Uri
 import android.view.LayoutInflater
 import android.view.TextureView
 import androidx.annotation.OptIn
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
@@ -38,7 +41,10 @@ import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -57,7 +63,6 @@ import coil3.compose.rememberAsyncImagePainter
 import coil3.request.ImageRequest
 import coil3.size.Size
 import com.whittle.photos.R
-import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 
@@ -214,40 +219,53 @@ internal fun WithSharedExoPlayer(content: @Composable () -> Unit) {
 
 @OptIn(markerClass = [UnstableApi::class])
 @Composable
-fun VideoSurface(state: VideoPlaybackState, modifier: Modifier = Modifier) {
+fun VideoSurface(
+    state: VideoPlaybackState,
+    modifier: Modifier = Modifier,
+    poster: Painter? = null,
+    coverColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
+) {
     key(state) {
+        var texture by remember { mutableStateOf<TextureView?>(null) }
         var showVideo by remember { mutableStateOf(false) }
         LaunchedEffect(state) {
             snapshotFlow { state.firstFrameRendered }.first { it }
-            // The renderer has queued the frame. Give the TextureView a frame to latch
-            // its buffer before it can cover the poster underneath.
-            withFrameMillis { }
+            // Media3 reports the frame when it submits the decoder buffer. The texture can
+            // still be empty until the render thread has latched that buffer.
+            do {
+                withFrameMillis { }
+            } while ((texture?.surfaceTexture?.timestamp ?: 0L) == 0L)
             showVideo = true
         }
-        val alpha by animateFloatAsState(
-            targetValue = if (showVideo) 1f else 0f,
+        val coverAlpha by animateFloatAsState(
+            targetValue = if (showVideo) 0f else 1f,
             animationSpec = tween(durationMillis = 120),
-            label = "videoAlpha",
+            label = "videoCoverAlpha",
         )
-        val texturePaint = remember { Paint() }
-        AndroidView(
-            factory = { ctx ->
-                (LayoutInflater.from(ctx).inflate(R.layout.view_video, null) as PlayerView).apply {
-                    player = state.player
+        Box(modifier.pointerInput(state) { detectTapGestures { state.togglePlay() } }) {
+            AndroidView(
+                factory = { ctx ->
+                    (LayoutInflater.from(ctx).inflate(R.layout.view_video, null) as PlayerView).apply {
+                        texture = videoSurfaceView as TextureView
+                        player = state.player
+                    }
+                },
+                onRelease = {
+                    texture = null
+                    it.player = null
+                },
+                modifier = Modifier.matchParentSize(),
+            )
+            // An opaque cover masks the whole player even if the poster is still decoding.
+            // Leave the native view visible underneath so the TextureView can draw its buffer.
+            if (coverAlpha > 0f) {
+                Box(Modifier.matchParentSize().graphicsLayer { alpha = coverAlpha }.background(coverColor)) {
+                    if (poster != null) {
+                        Image(poster, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                    }
                 }
-            },
-            update = { view ->
-                // The TextureView must still draw while its output is transparent so its
-                // SurfaceTexture can be created and start receiving decoded frames.
-                val texture = view.videoSurfaceView as TextureView
-                texturePaint.alpha = (alpha * 255).roundToInt()
-                texture.setLayerPaint(texturePaint)
-                texture.invalidate()
-            },
-            onRelease = { it.player = null },
-            // A tap toggles play/pause. The parent card handles drags.
-            modifier = modifier.pointerInput(state) { detectTapGestures { state.togglePlay() } },
-        )
+            }
+        }
     }
 }
 

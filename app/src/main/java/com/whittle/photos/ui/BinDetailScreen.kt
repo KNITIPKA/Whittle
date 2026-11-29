@@ -222,8 +222,7 @@ internal fun ZoomableImage(item: MediaItem, isCurrent: Boolean, onScaleChanged: 
     }
 }
 
-/** A full-screen video with the standard scrubber controls. A still thumbnail sits under the
- *  player so there's no blank/stretched flash in the moment before the first frame renders. */
+/** A full-screen video with standard scrubber controls and a poster while playback starts. */
 @Composable
 internal fun VideoPage(item: MediaItem, isCurrent: Boolean, soundEnabled: Boolean, onToggleSound: () -> Unit, showCaption: Boolean = true) {
     val playback = if (isCurrent) rememberVideoPlaybackState(item.uri, soundEnabled) else null
@@ -237,14 +236,16 @@ internal fun VideoPage(item: MediaItem, isCurrent: Boolean, soundEnabled: Boolea
                 .padding(bottom = DockContentHeight + if (showCaption) VideoChromeReserve else VideoControlsReserve),
             contentAlignment = Alignment.Center,
         ) {
-            Image(
-                painter = rememberVideoPosterPainter(item.uri),
-                contentDescription = item.displayName,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Fit,
-            )
+            val poster = rememberVideoPosterPainter(item.uri)
             if (playback != null) {
-                VideoSurface(state = playback, modifier = Modifier.fillMaxSize())
+                VideoSurface(
+                    state = playback,
+                    modifier = Modifier.fillMaxSize(),
+                    poster = poster,
+                    coverColor = MaterialTheme.colorScheme.background,
+                )
+            } else {
+                Image(poster, item.displayName, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
             }
         }
         // Caption + scrubber in a clean strip above the dock, on the app background.
