@@ -43,8 +43,8 @@ android {
         targetSdk = 37
         // Pre-release track: versionName is the marketing string shown in Settings, versionCode is
         // derived from it (0.80 -> 80) so it stays monotonic as the number climbs towards 1.00.
-        versionCode = 82
-        versionName = "0.82"
+        versionCode = 83
+        versionName = "0.83"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {

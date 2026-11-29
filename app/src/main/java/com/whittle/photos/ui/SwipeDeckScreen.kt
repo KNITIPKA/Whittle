@@ -906,13 +906,11 @@ private fun MediaCard(
             // cached low-res layer instantly and sharpens when the full decode lands — heavy
             // originals (JPEG XL) otherwise leave the card blank for seconds.
             if (videoPoster != null) {
-                Image(
-                    painter = videoPoster,
-                    contentDescription = if (isTop) null else item.displayName,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Fit,
-                )
-                if (playback != null) VideoSurface(state = playback, modifier = Modifier.fillMaxSize())
+                if (playback != null) {
+                    VideoSurface(state = playback, modifier = Modifier.fillMaxSize(), poster = videoPoster)
+                } else {
+                    Image(videoPoster, item.displayName, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                }
             } else {
                 ProgressiveImage(
                     item = item,
