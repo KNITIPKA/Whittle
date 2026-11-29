@@ -4,6 +4,20 @@ All notable changes to Whittle are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project aims at
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html) once it reaches 1.0.
 
+## 0.81 – 2026-11-29
+
+### Fixed
+
+- Album selection and sorting now use the files shown in the grid.
+- Consecutive video cards retain playback, and undo followed by a quick swipe keeps one exit animation.
+- MediaStore operations run in order and split large selections into supported batches. Failed trash requests reconcile with the library.
+- Limited media access preserves planning marks for photos outside the current selection.
+
+### Changed
+
+- Reduced duplicate image loads during swiping and moved album and library preparation off the UI thread.
+- Introduced separate Full and Safe release certificates and a separate Safe upload certificate for Google Play.
+
 ## [0.80] – 2026-08-01
 
 First public pre-release. Everything below describes the state of the app as published, not a

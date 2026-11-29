@@ -117,9 +117,7 @@ Requires JDK 17+ (Android Studio's bundled JBR works) and the Android SDK with p
 build-tools 37.x. Other useful variants: `assembleFullDebug`, `assembleSafeRelease`,
 `assembleFullRelease`.
 
-To build *installable* release APKs, copy [`keystore.properties.example`](keystore.properties.example)
-to `keystore.properties` and fill in your signing key. Without it the release build is left
-unsigned, so the project still builds for anyone who clones it.
+See the [release guide](docs/releasing.md) for signed APKs, the Safe Play bundle and F-Droid builds.
 
 ### Tech stack
 
