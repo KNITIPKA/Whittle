@@ -47,7 +47,3 @@ captures/
 
 # Kotlin
 .kotlin/
-
-# Scratch directories left behind by AI coding assistants
-.agents/
-.claude/settings.local.json
