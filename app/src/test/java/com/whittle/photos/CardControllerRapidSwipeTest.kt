@@ -160,6 +160,24 @@ class CardControllerRapidSwipeTest {
     }
 
     @Test
+    fun `undo drops the restored card's flight before it can be swiped again`() {
+        val deck = List(4) { item(it.toLong()) }
+        val c = controller(deck, Harness())
+
+        c.swipe(400f)
+        c.swipe(-400f)
+        c.onDeckChanged(deck, 2)
+        c.onDeckChanged(deck, 1)
+
+        assertEquals(listOf(0L), c.flying.map { it.item.id })
+
+        c.swipe(400f)
+
+        assertEquals(listOf(0L, 1L), c.flying.map { it.item.id })
+        assertEquals(1, c.flying.last().washDirection)
+    }
+
+    @Test
     fun `a sub-threshold drag commits nothing`() {
         val deck = List(3) { item(it.toLong()) }
         val harness = Harness()

@@ -344,7 +344,8 @@ class CardController(private val scope: CoroutineScope) {
      * drawn down and the committed ids that have left the visible window are released.
      */
     fun onDeckChanged(media: List<MediaItem>, currentIndex: Int) {
-        val advanced = currentIndex - baseIndex
+        val previousIndex = baseIndex
+        val advanced = currentIndex - previousIndex
         deck = media
         baseIndex = currentIndex
         if (advanced > 0) {
@@ -352,6 +353,10 @@ class CardController(private val scope: CoroutineScope) {
         } else if (advanced < 0) {
             // Went backwards (an undo, or a new session): nothing is in flight any more.
             pendingCommits = 0
+            if (flying.isNotEmpty()) {
+                val restored = media.subList(currentIndex, previousIndex.coerceAtMost(media.size))
+                flying.removeAll { card -> restored.any { it.id == card.item.id } }
+            }
         }
         // A committed photo only needs hiding while it is still one of the composed cards. Once
         // the deck has scrolled past it, it is gone from composition and the entry can go too.
@@ -369,6 +374,8 @@ class CardController(private val scope: CoroutineScope) {
     }
 
     private fun launchFlight(card: FlyingCard, targetX: Float, targetY: Float) {
+        // A restored card can be swiped again before its first exit animation finishes.
+        flying.removeAll { it.item.id == card.item.id }
         flying += card
         scope.launch {
             try {
