@@ -20,7 +20,7 @@
     <string name="gesture_bin">Scorri a sinistra per cestinare</string>
     <string name="gesture_favorite">Scorri verso l\'alto per aggiungere ai preferiti</string>
     <string name="gesture_undo">Scorri verso il basso per annullare</string>
-    <string name="promise_open_source">Open source</string>
+    <string name="promise_open_source">Codice aperto</string>
     <string name="promise_no_fees">Senza pubblicità né costi</string>
     <string name="promise_offline">Completamente offline</string>
 
@@ -118,7 +118,7 @@
     <string name="settings_vibration_sub">Feedback aptico durante l\'ordinamento e i tocchi</string>
     <string name="settings_group_about">Informazioni</string>
     <string name="settings_about_body">Whittle è un organizzatore di foto privato e offline. È un software libero e open source: nessun permesso Internet, nessuna analisi, nessun tracciamento. Le tue foto non lasciano mai il dispositivo.</string>
-    <string name="settings_open_source">Open source</string>
+    <string name="settings_open_source">Codice sorgente aperto</string>
     <string name="settings_open_source_sub">Concesso in licenza GNU GPL v3.0</string>
     <string name="settings_version">Versione</string>
     <string name="settings_version_prerelease">Versione preliminare</string>
@@ -187,13 +187,13 @@
     <string name="onboarding_perm_title">Accesso alle tue foto</string>
     <string name="onboarding_perm_body">Whittle ha bisogno di accedere alle tue foto e ai tuoi video per mostrarli — e per eliminarli o spostarli nel cestino di sistema, sempre con la conferma di Android.</string>
     <string name="onboarding_perm_granted">Accesso concesso</string>
-    <string name="onboarding_manage_granted">Preferiti attivi</string>
+    <string name="onboarding_manage_granted">Gestione dei contenuti multimediali attiva</string>
     <string name="onboarding_manage_grant">Concedi autorizzazione</string>
     <string name="full_onboarding_title">Benvenuto in Whittle Full</string>
-    <string name="full_onboarding_tagline">Scorri la tua galleria: ogni gesto agisce subito.</string>
+    <string name="full_onboarding_tagline">Organizza la galleria con i gesti. Whittle applica le modifiche quando esci dalla selezione o apri il cestino.</string>
     <string name="full_gesture_trash">Scorri a sinistra → cestino di sistema</string>
     <string name="full_gesture_skip">Scorri a destra → salta (mantieni)</string>
-    <string name="full_onboarding_grant_body">Whittle Full ha bisogno dell’autorizzazione «Gestione dei contenuti multimediali» perché i gesti agiscano subito sulla tua galleria, senza finestre di conferma.</string>
+    <string name="full_onboarding_grant_body">Whittle Full usa l’autorizzazione «Gestione dei contenuti multimediali» per spostare i file nel cestino di sistema e aggiornare i preferiti senza conferma per ogni file.</string>
     <string name="full_get_started">Inizia</string>
     <string name="full_trash_title">Cestino</string>
     <string name="full_trash_restore">Ripristina</string>
@@ -205,6 +205,6 @@
     <string name="full_trash_delete_n">Elimina %1$d</string>
     <string name="full_trash_empty">Svuota il cestino</string>
     <string name="full_trash_empty_title">Il cestino è vuoto</string>
-    <string name="full_trash_empty_body">Le foto che scorri a sinistra finiscono nel cestino di sistema. Ripristinale qui oppure eliminale definitivamente.</string>
+    <string name="full_trash_empty_body">I file che scorri a sinistra compaiono qui quando esci dalla selezione o apri il cestino. Puoi ripristinarli o eliminarli definitivamente.</string>
     <string name="full_dock_trash">Cestino</string>
 </resources>

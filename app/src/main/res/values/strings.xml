@@ -38,14 +38,14 @@
     <string name="onboarding_perm_body">Whittle needs access to your photos and videos to show them — and to delete them or move them to the system trash, always with Android\'s own confirmation.</string>
     <string name="onboarding_perm_granted">Access granted</string>
     <!-- The MANAGE_MEDIA grant, asked for by Whittle Full's onboarding only -->
-    <string name="onboarding_manage_granted">Favourites enabled</string>
+    <string name="onboarding_manage_granted">Media management enabled</string>
     <string name="onboarding_manage_grant">Grant permission</string>
     <!-- Whittle Full single-screen onboarding -->
     <string name="full_onboarding_title">Welcome to Whittle Full</string>
-    <string name="full_onboarding_tagline">Swipe through your gallery — each swipe acts on it instantly.</string>
+    <string name="full_onboarding_tagline">Sort your gallery with swipes. Whittle applies your decisions when you leave sorting or open the trash.</string>
     <string name="full_gesture_trash">Swipe left → system trash</string>
     <string name="full_gesture_skip">Swipe right → skip (keep)</string>
-    <string name="full_onboarding_grant_body">Whittle Full needs the “Media management” permission so swipes act on your gallery instantly, with no confirmation pop-ups.</string>
+    <string name="full_onboarding_grant_body">Whittle Full uses “Media management” to move files to the system trash and update favourites without confirmation for each file.</string>
     <string name="full_get_started">Get started</string>
     <!-- Whittle Full system-trash viewer -->
     <string name="full_trash_title">Trash</string>
@@ -58,7 +58,7 @@
     <string name="full_trash_delete_n">Delete %1$d</string>
     <string name="full_trash_empty">Empty trash</string>
     <string name="full_trash_empty_title">Trash is empty</string>
-    <string name="full_trash_empty_body">Photos you swipe left go to the system trash. Restore them here, or delete them for good.</string>
+    <string name="full_trash_empty_body">Items you swipe left move here when you leave sorting or open the trash. You can restore them or delete them permanently.</string>
     <string name="full_dock_trash">Trash</string>
 
     <!-- Home -->

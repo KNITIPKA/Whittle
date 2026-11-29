@@ -39,7 +39,7 @@
     <string name="album_empty">Цей альбом порожній</string>
     <string name="sort_newest">Спочатку нові</string>
     <string name="sort_oldest">Спочатку старі</string>
-    <string name="sort_largest">Спочатку великі</string>
+    <string name="sort_largest">Спочатку найбільші</string>
     <string name="trash_sort_recent">Нещодавно видалені</string>
     <string name="settings_jxl">JPEG XL</string>
     <string name="settings_jxl_on">Увімкнено</string>
@@ -57,7 +57,7 @@
     <string name="cd_settings">Налаштування</string>
 
     <!-- Deck -->
-    <string name="cd_undo_last">Повернути останнє</string>
+    <string name="cd_undo_last">Скасувати останню дію</string>
     <string name="cd_open_bin">Відкрити кошик</string>
     <string name="deck_remaining">Залишилось: %d</string>
     <string name="deck_nothing_to_review">Немає що переглядати</string>
@@ -126,7 +126,7 @@
     <string name="settings_telegram">Telegram</string>
     <string name="settings_signal">Signal</string>
     <string name="settings_signal_sub">Напишіть мені в Signal</string>
-    <string name="settings_email">Email</string>
+    <string name="settings_email">Електронна пошта</string>
     <string name="toast_no_app">Немає застосунку, щоб це відкрити</string>
 
     <!-- Language picker -->
@@ -181,7 +181,7 @@
     <string name="cd_hide_sorted">Приховати відсортовані</string>
     <string name="cd_show_sorted">Показати відсортовані</string>
     <string name="album_remaining_of">%1$d з %2$d лишилось</string>
-    <string name="album_all_sorted">Все розібрано</string>
+    <string name="album_all_sorted">Усе відсортовано</string>
     <string name="action_cancel">Скасувати</string>
     <string name="confirm_delete_title">Видалити назавжди?</string>
     <string name="confirm_delete_message">Ці фото та відео буде видалено назавжди. Це не можна скасувати.</string>
@@ -193,13 +193,13 @@
     <string name="onboarding_perm_title">Доступ до фото</string>
     <string name="onboarding_perm_body">Whittle потрібен доступ до ваших фото та відео, щоб показувати їх — а також видаляти або переміщати до системного кошика, завжди з підтвердженням від Android.</string>
     <string name="onboarding_perm_granted">Доступ надано</string>
-    <string name="onboarding_manage_granted">Обране увімкнено</string>
+    <string name="onboarding_manage_granted">Керування медіа ввімкнено</string>
     <string name="onboarding_manage_grant">Надати дозвіл</string>
     <string name="full_onboarding_title">Ласкаво просимо до Whittle Full</string>
-    <string name="full_onboarding_tagline">Гортайте галерею — кожен свайп діє одразу.</string>
+    <string name="full_onboarding_tagline">Сортуйте галерею свайпами. Whittle застосує зміни, коли ви вийдете із сортування або відкриєте кошик.</string>
     <string name="full_gesture_trash">Свайп ліворуч → системний кошик</string>
     <string name="full_gesture_skip">Свайп праворуч → пропустити (залишити)</string>
-    <string name="full_onboarding_grant_body">Whittle Full потрібен дозвіл «Керування медіа», щоб свайпи діяли на галерею одразу, без вікон підтвердження.</string>
+    <string name="full_onboarding_grant_body">Whittle Full використовує дозвіл «Керування медіа», щоб переміщати файли до системного кошика й оновлювати обране без підтвердження для кожного файлу.</string>
     <string name="full_get_started">Почати</string>
     <string name="full_trash_title">Кошик</string>
     <string name="full_trash_restore">Відновити</string>
@@ -211,6 +211,6 @@
     <string name="full_trash_delete_n">Видалити %1$d</string>
     <string name="full_trash_empty">Очистити кошик</string>
     <string name="full_trash_empty_title">Кошик порожній</string>
-    <string name="full_trash_empty_body">Фото, які ви гортаєте ліворуч, потрапляють до системного кошика. Відновіть їх тут або видаліть назавжди.</string>
+    <string name="full_trash_empty_body">Файли, які ви змахнули ліворуч, з’являться тут після виходу із сортування або відкриття кошика. Їх можна відновити або видалити назавжди.</string>
     <string name="full_dock_trash">Кошик</string>
 </resources>

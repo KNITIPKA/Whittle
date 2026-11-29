@@ -187,13 +187,13 @@
     <string name="onboarding_perm_title">Acceso a tus fotos</string>
     <string name="onboarding_perm_body">Whittle necesita acceder a tus fotos y vídeos para mostrarlos, y para eliminarlos o moverlos a la papelera del sistema, siempre con la confirmación de Android.</string>
     <string name="onboarding_perm_granted">Acceso concedido</string>
-    <string name="onboarding_manage_granted">Favoritos activados</string>
+    <string name="onboarding_manage_granted">Gestión de archivos multimedia activada</string>
     <string name="onboarding_manage_grant">Conceder permiso</string>
     <string name="full_onboarding_title">Te damos la bienvenida a Whittle Full</string>
-    <string name="full_onboarding_tagline">Desliza por tu galería: cada gesto actúa al instante.</string>
+    <string name="full_onboarding_tagline">Organiza tu galería deslizando los archivos. Whittle aplica los cambios cuando sales de la clasificación o abres la papelera.</string>
     <string name="full_gesture_trash">Desliza a la izquierda → papelera del sistema</string>
     <string name="full_gesture_skip">Desliza a la derecha → omitir (conservar)</string>
-    <string name="full_onboarding_grant_body">Whittle Full necesita el permiso «Gestión de archivos multimedia» para que los gestos actúen al instante sobre tu galería, sin ventanas de confirmación.</string>
+    <string name="full_onboarding_grant_body">Whittle Full usa el permiso «Gestión de archivos multimedia» para mover archivos a la papelera del sistema y actualizar los favoritos sin pedir confirmación para cada archivo.</string>
     <string name="full_get_started">Empezar</string>
     <string name="full_trash_title">Papelera</string>
     <string name="full_trash_restore">Restaurar</string>
@@ -205,6 +205,6 @@
     <string name="full_trash_delete_n">Eliminar %1$d</string>
     <string name="full_trash_empty">Vaciar la papelera</string>
     <string name="full_trash_empty_title">La papelera está vacía</string>
-    <string name="full_trash_empty_body">Las fotos que deslizas a la izquierda van a la papelera del sistema. Restáuralas aquí o elimínalas definitivamente.</string>
+    <string name="full_trash_empty_body">Los archivos que deslices a la izquierda aparecerán aquí cuando salgas de la clasificación o abras la papelera. Puedes restaurarlos o eliminarlos definitivamente.</string>
     <string name="full_dock_trash">Papelera</string>
 </resources>
