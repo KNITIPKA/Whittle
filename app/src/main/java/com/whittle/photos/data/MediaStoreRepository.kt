@@ -67,12 +67,11 @@ class MediaStoreRepository(private val context: Context) {
      *  best-known date (see [MediaItem.dateSeconds] — MediaStore sorts by DATE_ADDED, which
      *  can be badly wrong for files just copied onto the device, so we re-sort after resolving
      *  each item's real date). */
-    suspend fun loadMedia(): List<MediaItem> = withContext(Dispatchers.IO) {
+    suspend fun loadMedia(): List<MediaItem>? = withContext(Dispatchers.IO) {
         context.contentResolver
             .query(collection(), PROJECTION, mediaQueryArgs(MediaStore.MATCH_EXCLUDE), null)
             ?.use { it.toMediaItems() }
             ?.sortedByDescending { it.dateSeconds }
-            ?: emptyList()
     }
 
     /** Only the items currently in the system trash (Whittle Full's bin view). Needs MANAGE_MEDIA. */

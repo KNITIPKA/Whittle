@@ -4,7 +4,6 @@ import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -53,7 +52,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityOptionsCompat
-import androidx.core.content.ContextCompat
 import com.whittle.photos.theme.Motion
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -64,7 +62,9 @@ import com.whittle.photos.ConfirmRequest
 import com.whittle.photos.R
 import com.whittle.photos.WhittleViewModel
 import com.whittle.photos.data.Album
+import com.whittle.photos.data.MediaAccess
 import com.whittle.photos.data.MediaItem
+import com.whittle.photos.data.mediaAccess
 
 internal sealed interface Route {
     data object Home : Route
@@ -113,7 +113,10 @@ fun WhittleApp(viewModel: WhittleViewModel = viewModel()) {
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
-    ) { hasMediaAccess = context.hasMediaAccess() }
+    ) {
+        hasMediaAccess = context.hasMediaAccess()
+        viewModel.onMediaAccessResumed()
+    }
 
     val opLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult(),
@@ -135,6 +138,7 @@ fun WhittleApp(viewModel: WhittleViewModel = viewModel()) {
 
     LifecycleResumeEffect(Unit) {
         hasMediaAccess = context.hasMediaAccess()
+        viewModel.onMediaAccessResumed()
         viewModel.refreshFavoritesEnabled()
         onPauseOrDispose {
             // Going to the background: send any batched trash/favourite requests now rather than
@@ -480,17 +484,4 @@ private fun mediaPermissions(): Array<String> = buildList {
     }
 }.toTypedArray()
 
-internal fun Context.hasMediaAccess(): Boolean {
-    fun granted(permission: String) =
-        ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
-
-    if (granted(Manifest.permission.READ_MEDIA_IMAGES) && granted(Manifest.permission.READ_MEDIA_VIDEO)) {
-        return true
-    }
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
-        granted(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
-    ) {
-        return true
-    }
-    return false
-}
+internal fun Context.hasMediaAccess(): Boolean = mediaAccess() != MediaAccess.None
