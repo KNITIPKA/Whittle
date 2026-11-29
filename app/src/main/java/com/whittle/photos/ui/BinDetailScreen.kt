@@ -1,6 +1,5 @@
 package com.whittle.photos.ui
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
@@ -236,17 +235,13 @@ internal fun VideoPage(item: MediaItem, isCurrent: Boolean, soundEnabled: Boolea
                 .padding(bottom = DockContentHeight + if (showCaption) VideoChromeReserve else VideoControlsReserve),
             contentAlignment = Alignment.Center,
         ) {
-            val poster = rememberVideoPosterPainter(item.uri)
-            if (playback != null) {
-                VideoSurface(
-                    state = playback,
-                    modifier = Modifier.fillMaxSize(),
-                    poster = poster,
-                    coverColor = MaterialTheme.colorScheme.background,
-                )
-            } else {
-                Image(poster, item.displayName, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-            }
+            VideoSurface(
+                state = playback,
+                modifier = Modifier.fillMaxSize(),
+                poster = rememberVideoPosterPainter(item.uri),
+                posterDescription = item.displayName,
+                backgroundColor = MaterialTheme.colorScheme.background,
+            )
         }
         // Caption + scrubber in a clean strip above the dock, on the app background.
         Column(
