@@ -132,11 +132,12 @@ fun FullTrashScreen(
 
     val displayed = remember(items, sort) { sortTrash(items, sort) }
     // The by-date sorts browse like an album: sections with date headers. The other two stay flat.
+    val locale = appLocale()
     val todayLabel = stringResource(R.string.date_today)
     val yesterdayLabel = stringResource(R.string.date_yesterday)
-    val grouped = remember(displayed, sort, todayLabel, yesterdayLabel) {
+    val grouped = remember(displayed, sort, locale, todayLabel, yesterdayLabel) {
         if (sort == TrashSort.NewestFirst || sort == TrashSort.OldestFirst) {
-            groupByDate(displayed, todayLabel, yesterdayLabel)
+            groupByDate(displayed, todayLabel, yesterdayLabel, locale)
         } else {
             emptyList()
         }
