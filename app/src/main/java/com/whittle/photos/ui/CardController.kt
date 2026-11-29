@@ -35,6 +35,11 @@ private const val FavoriteFraction = 0.16f
 // especially a favorite returning from the top, which travels a full card-height).
 private const val UndoFraction = 0.20f
 
+/** A deliberate return should point clearly down even when a sideways swipe drifts. */
+private const val ReturnDirectionRatio = 1.35f
+
+private enum class DragDirection { Horizontal, Up, Return, Other }
+
 /** Tiny travel a flick must still cover, so a stationary release never counts as a swipe. */
 private const val FlickMinFraction = 0.04f
 
@@ -85,11 +90,14 @@ class CardController(private val scope: CoroutineScope) {
 
     private var dragX by mutableFloatStateOf(0f)
     private var dragY by mutableFloatStateOf(0f)
+    private var dragDirection by mutableStateOf<DragDirection?>(null)
+    private var dragging = false
 
     /** Extra offset for a card animating back in after an undo, blended out by [entryT]. */
     private var entryX = 0f
     private var entryY = 0f
     private var entryT by mutableFloatStateOf(1f)
+    private var entryGeneration = 0
 
     /** The top card's total on-screen offset, drag plus any un-finished undo re-entry. */
     val offsetX: Float get() = dragX + entryX * (1f - entryT)
@@ -126,6 +134,7 @@ class CardController(private val scope: CoroutineScope) {
      * dropped.
      */
     private var pendingCommits: Int = 0
+    private var returningId by mutableStateOf<Long?>(null)
 
     /** The photo a commit would act on right now, accounting for commits still in flight. */
     val topItem: MediaItem? get() = deck.getOrNull(baseIndex + pendingCommits)
@@ -158,6 +167,7 @@ class CardController(private val scope: CoroutineScope) {
         private set
 
     private var settleJob: Job? = null
+    private var settleGeneration = 0
 
     /**
      * Ids handed to [flying] whose commit composition hasn't caught up with yet.
@@ -185,8 +195,7 @@ class CardController(private val scope: CoroutineScope) {
             val width = size.width
             if (width <= 0) return 0f
             val x = dragX
-            val y = dragY
-            if (abs(y) >= abs(x)) return 0f
+            if (dragDirection != DragDirection.Horizontal) return 0f
             val span = width * DismissFraction
             val dead = width * 0.06f
             return when {
@@ -199,11 +208,11 @@ class CardController(private val scope: CoroutineScope) {
     /** Upward progress toward "favorite", 0..1 (only when the drag is mostly upward). */
     val favoriteProgress: Float
         get() {
-            if (!favoriteEnabled) return 0f
+            if (!favoriteEnabled || dragDirection != DragDirection.Up) return 0f
             val height = size.height
             if (height <= 0) return 0f
             val up = -dragY
-            if (up <= 0f || abs(dragX) > up) return 0f
+            if (up <= 0f) return 0f
             return (up / (height * FavoriteFraction)).coerceIn(0f, 1f)
         }
 
@@ -219,7 +228,7 @@ class CardController(private val scope: CoroutineScope) {
     /** Downward progress toward "undo / return", 0..1 (only when mostly downward and undo is possible). */
     val downProgress: Float
         get() {
-            if (!canUndo) return 0f
+            if (!isReturnDragging) return 0f
             // Suppressed while springing back, exactly like the swipe stamps. The spring is
             // deliberately under-damped, so on a cancelled return drag the offset oscillates
             // through zero — and since the deck shows/hides the whole return preview on
@@ -228,9 +237,13 @@ class CardController(private val scope: CoroutineScope) {
             val height = size.height
             if (height <= 0) return 0f
             val down = dragY
-            if (down <= 0f || abs(dragX) > down) return 0f
+            if (down <= 0f) return 0f
             return (down / (height * UndoFraction)).coerceIn(0f, 1f)
         }
+
+    val isReturnDragging: Boolean get() = canUndo && dragDirection == DragDirection.Return
+
+    val returnPreviewProgress: Float get() = if (returningId != null) 1f else downProgress
 
     // --- Dragging ---
 
@@ -245,40 +258,54 @@ class CardController(private val scope: CoroutineScope) {
      * cleaner: the one haptic that matters now fires on commit instead.
      */
     fun drag(delta: Offset) {
-        settleJob?.cancel()
-        settling = false
+        if (returningId != null || delta == Offset.Zero) return
+        if (!dragging) {
+            cancelSettle()
+            dragX = 0f
+            dragY = 0f
+            dragDirection = when {
+                delta.y > ReturnDirectionRatio * abs(delta.x) -> DragDirection.Return
+                -delta.y > abs(delta.x) -> DragDirection.Up
+                abs(delta.x) >= abs(delta.y) -> DragDirection.Horizontal
+                else -> DragDirection.Other
+            }
+            dragging = true
+        }
         dragX += delta.x
         dragY += delta.y
     }
 
     fun onDragEnd(velocity: Offset = Offset.Zero) {
+        if (!dragging) return
+        dragging = false
         val width = size.width
         val height = size.height
-        if (width <= 0 || height <= 0) return
+        if (width <= 0 || height <= 0) {
+            resetTop()
+            return
+        }
         val x = dragX
         val y = dragY
         val vx = velocity.x
         val vy = velocity.y
         // A fast flick commits even when the card hasn't travelled the full distance.
-        val flickX = abs(vx) > velocityThreshold && abs(vx) > abs(vy) && abs(x) > width * FlickMinFraction
+        val flickX = abs(vx) > velocityThreshold && abs(vx) > abs(vy) &&
+            abs(x) > width * FlickMinFraction && x * vx > 0f
         val flickUp = vy < -velocityThreshold && abs(vy) > abs(vx) && -y > height * FlickMinFraction
+        val returned = if (isReturnDragging && pendingCommits == 0 && y >= height * UndoFraction &&
+            y > ReturnDirectionRatio * abs(x)
+        ) deck.getOrNull(baseIndex - 1) else null
         when {
-            favoriteEnabled && (-y > height * FavoriteFraction || flickUp) && abs(y) > abs(x) -> flingUp()
-            // No flick shortcut for the return: it commits only once the drag has pulled the
-            // previous card all the way to centre (downProgress == 1), so the swap is seamless
-            // instead of snapping in from a half-finished position.
-            canUndo && y > height * UndoFraction && abs(y) > abs(x) -> {
+            returned != null -> {
+                // Keep the centred preview visible until the same item becomes the top slot.
+                returningId = returned.id
+                resetTop()
                 onReturn()
                 onUndo()
-                // Snap, don't spring. The gesture has already pulled the previous card all the way
-                // to centre (that IS the commit condition), so the swap is meant to be seamless.
-                // springBack() uses an intentionally under-damped spring, and letting it ring here
-                // made the returning card visibly bounce at the end of the animation — the drag
-                // offset oscillates through zero, which also strobed the return preview on and off.
-                resetTop()
             }
-            x > width * DismissFraction || (flickX && vx > 0) -> flingAway(direction = 1)
-            x < -width * DismissFraction || (flickX && vx < 0) -> flingAway(direction = -1)
+            dragDirection == DragDirection.Up && favoriteEnabled && (-y > height * FavoriteFraction || flickUp) -> flingUp()
+            dragDirection == DragDirection.Horizontal && (abs(x) > width * DismissFraction || flickX) ->
+                flingAway(direction = if (x > 0f) 1 else -1)
             else -> springBack()
         }
     }
@@ -332,7 +359,7 @@ class CardController(private val scope: CoroutineScope) {
      * step even when several swipes land inside a single frame.
      */
     private fun claimTopCard(): MediaItem? {
-        val item = topItem ?: return null
+        val item = topItem?.takeIf { returningId == null } ?: return null
         pendingCommits++
         committedIds += item.id
         return item
@@ -346,6 +373,7 @@ class CardController(private val scope: CoroutineScope) {
     fun onDeckChanged(media: List<MediaItem>, currentIndex: Int) {
         val previousIndex = baseIndex
         val advanced = currentIndex - previousIndex
+        if (advanced != 0 || deck !== media) returningId = null
         deck = media
         baseIndex = currentIndex
         if (advanced > 0) {
@@ -394,8 +422,10 @@ class CardController(private val scope: CoroutineScope) {
 
     /** Put the top slot back at centre, immediately, so the next card is already in place. */
     fun resetTop() {
-        settleJob?.cancel()
-        settling = false
+        cancelSettle()
+        dragging = false
+        dragDirection = null
+        entryGeneration++
         isEntering = false
         dragX = 0f
         dragY = 0f
@@ -406,11 +436,25 @@ class CardController(private val scope: CoroutineScope) {
 
     /** Spring the card back to centre without committing a swipe — used when a single-finger
      *  drag turns into a pinch-zoom, so a partial-swipe offset isn't left stranded off-centre. */
-    fun settleToCenter() = springBack()
+    fun settleToCenter() {
+        if (!dragging) return
+        dragging = false
+        springBack()
+    }
+
+    private fun cancelSettle() {
+        settleGeneration++
+        settleJob?.cancel()
+        settling = false
+    }
 
     private fun springBack() {
-        if (dragX == 0f && dragY == 0f) return
-        settleJob?.cancel()
+        if (dragX == 0f && dragY == 0f) {
+            dragDirection = null
+            return
+        }
+        cancelSettle()
+        val generation = settleGeneration
         settling = true
         settleJob = scope.launch {
             try {
@@ -426,7 +470,10 @@ class CardController(private val scope: CoroutineScope) {
                     dragY = value.y
                 }
             } finally {
-                settling = false
+                if (settleGeneration == generation) {
+                    settling = false
+                    dragDirection = null
+                }
             }
         }
     }
@@ -441,6 +488,7 @@ class CardController(private val scope: CoroutineScope) {
      */
     fun armEntry(dx: Int, dy: Int) {
         if (dx == 0 && dy == 0) return
+        entryGeneration++
         entryX = dx * cardWidth() * 1.12f
         entryY = dy * cardHeight() * 1.12f
         entryT = 0f
@@ -450,6 +498,7 @@ class CardController(private val scope: CoroutineScope) {
     /** Animate a card armed by [armEntry] back to the centre. */
     suspend fun runEntry() {
         if (entryT >= 1f) return
+        val generation = entryGeneration
         try {
             // Emphasized decelerate: the card rushes back in from off-screen and eases to a
             // calm stop, so an undo reads as instant rather than a slow glide.
@@ -457,12 +506,14 @@ class CardController(private val scope: CoroutineScope) {
                 initialValue = entryT,
                 targetValue = 1f,
                 animationSpec = tween(durationMillis = Motion.Enter, easing = Motion.EmphasizedDecelerate),
-            ) { t, _ -> entryT = t }
+            ) { t, _ -> if (entryGeneration == generation) entryT = t }
         } finally {
-            entryT = 1f
-            entryX = 0f
-            entryY = 0f
-            isEntering = false
+            if (entryGeneration == generation) {
+                entryT = 1f
+                entryX = 0f
+                entryY = 0f
+                isEntering = false
+            }
         }
     }
 
