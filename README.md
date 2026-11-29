@@ -63,15 +63,15 @@ allowed to reach into your gallery.
 |---|---|---|
 | Intended for | Google Play (planned) | Sideloading |
 | Permissions | `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`, `READ_MEDIA_VISUAL_USER_SELECTED` | the same **+ `MANAGE_MEDIA`** |
-| Binning a photo | marks it in an **in-app bin**; nothing leaves your gallery until you confirm | moves it straight to the **system trash**, silently |
-| Favourites | not available | swipe up stars the photo in your system gallery, silently |
-| Confirmation dialogs | Android's own dialog, once per batch | none — actions apply immediately |
+| Binning a photo | marks it in an **in-app bin** until you confirm | queues it for the **system trash** |
+| Favourites | unavailable | swipe up queues a star for your system gallery |
+| Swipe actions | saved to the in-app bin or kept list | sent to Android when you leave the deck or open the trash |
 | Recovering a photo | restore from the in-app bin before deleting | from your gallery's own trash (30 days) |
 
 **Which one should you install?** Start with **Safe**. It is the cautious edition: everything is
 reversible, and Android itself asks before anything is deleted. Choose **Full** only if you sort
-large volumes and find the confirmation dialogs get in the way — it acts on your real gallery
-immediately, with no prompt, and `MANAGE_MEDIA` is a powerful grant.
+large volumes and find the confirmation dialogs get in the way. Full uses `MANAGE_MEDIA` to update
+the system gallery without per-file confirmation. Android may show progress when it applies the batch.
 
 Both editions install side by side (`com.whittle.photos.safe` / `com.whittle.photos.full`).
 

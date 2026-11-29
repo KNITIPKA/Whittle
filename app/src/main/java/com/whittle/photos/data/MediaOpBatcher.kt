@@ -9,9 +9,8 @@ internal enum class OpType { Delete, Trash, Untrash, Favorite, Unfavorite }
  *
  * Why this exists: every MediaStore change has to go out as an `IntentSender`, which starts
  * MediaProvider's own activity. Even with MANAGE_MEDIA granted — so it never asks the user
- * anything — that activity still appears, and firing one per swipe put a "moving item to trash"
- * panel over the deck in the middle of sorting. Batching means a normal sorting run triggers one
- * request when it settles, not dozens while it's happening.
+ * anything — that activity can still put a progress panel over the deck. Apply the batch when
+ * sorting exits or the user opens the system trash.
  *
  * The other half of the win is [enqueue]'s cancellation rule: an operation and its exact inverse
  * annihilate. Undo a swipe before the batch is flushed and the system is never told anything
