@@ -235,11 +235,6 @@ private fun NavHost(viewModel: WhittleViewModel, favoritesEnabled: Boolean) {
         viewModel.startSession(all, sortableMedia(all))
         navigate(Route.Deck)
     }
-    fun startSortingAlbum(album: Album) {
-        viewModel.startSession(album, sortMedia(sortableMedia(album), settings.sortOrder))
-        navigate(Route.Deck)
-    }
-
     val backProgress = remember { androidx.compose.animation.core.Animatable(0f) }
 
     PredictiveBackHandler(enabled = backStack.size > 1) { backEvent ->
@@ -256,16 +251,12 @@ private fun NavHost(viewModel: WhittleViewModel, favoritesEnabled: Boolean) {
     }
 
     val current = backStack.last()
+    val albumDockActions = remember(current) { AlbumDockActions() }
     val context = LocalContext.current
 
     LaunchedEffect(current) {
         val activity = context as? MainActivity
         activity?.setHdrModeEnabled(current == Route.Deck)
-    }
-    val isSelectionActive = when (current) {
-        Route.Home -> ui.albumSelectionActive
-        is Route.AlbumDetail -> ui.selectionActive || ui.manualSelectionActive
-        else -> false
     }
     val dockMode = when (current) {
         Route.Home -> if (ui.albumSelectionActive) DockMode.Select else DockMode.Browse
@@ -281,26 +272,14 @@ private fun NavHost(viewModel: WhittleViewModel, favoritesEnabled: Boolean) {
         is Route.TrashDetail -> DockMode.Trash
         else -> DockMode.Hidden
     }
-    val startEnabled = when (val c = current) {
+    val startEnabled = when (current) {
         Route.Home -> viewModel.allAlbum() != null
-        // Scanning the whole library is O(n); cache it per album/library/filter so the check
-        // doesn't rerun on every recomposition (e.g. each selection toggle).
-        is Route.AlbumDetail -> remember(c.album.id, ui.allMedia, settings.mediaFilter) {
-            viewModel.hasMediaForAlbum(c.album)
-        }
+        is Route.AlbumDetail -> albumDockActions.startEnabled
         else -> false
     }
-    val onStart: () -> Unit = when (val c = current) {
+    val onStart: () -> Unit = when (current) {
         Route.Home -> ({ startSortingAll() })
-        is Route.AlbumDetail -> {
-            if (ui.manualSelectionActive && !ui.selectionActive) {
-                // Materialise the album's items only when the button is actually tapped —
-                // doing it here ran a full filter+sort on every recomposition while selecting.
-                ({ viewModel.toggleSelectAll(sortMedia(viewModel.mediaForAlbum(c.album), settings.sortOrder)) })
-            } else {
-                ({ startSortingAlbum(c.album) })
-            }
-        }
+        is Route.AlbumDetail -> ({ albumDockActions.onStart() })
         else -> ({})
     }
 
@@ -349,8 +328,10 @@ private fun NavHost(viewModel: WhittleViewModel, favoritesEnabled: Boolean) {
                     is Route.AlbumDetail -> AlbumScreen(
                         viewModel = viewModel,
                         album = route.album,
+                        dockActions = albumDockActions.takeIf { route == current },
                         onBack = { pop() },
                         onStartSorting = { navigate(Route.Deck) },
+                        onOpenBinItem = { navigate(Route.BinDetail(it.id)) },
                     )
 
                     Route.Deck -> SwipeDeckScreen(

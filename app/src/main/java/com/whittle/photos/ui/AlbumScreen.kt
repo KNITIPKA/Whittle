@@ -35,6 +35,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -77,11 +78,14 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -109,6 +113,7 @@ import coil3.request.bitmapConfig
 import coil3.size.Size
 import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
+import com.whittle.photos.BuildConfig
 import com.whittle.photos.R
 import com.whittle.photos.WhittleViewModel
 import com.whittle.photos.data.Album
@@ -133,13 +138,21 @@ import java.util.Locale
 /** Everything the album grid needs, all computed together on a background dispatcher. */
 @Immutable
 internal class AlbumGridData(
+    val albumItems: List<MediaItem>,
     val items: List<MediaItem>,
     val grouped: List<Pair<String, List<MediaItem>>>,
     val scrubber: ScrubberIndex,
+    val source: Any?,
 ) {
     companion object {
-        val Empty = AlbumGridData(emptyList(), emptyList(), ScrubberIndex.Empty)
+        val Empty = AlbumGridData(emptyList(), emptyList(), emptyList(), ScrubberIndex.Empty, source = null)
     }
+}
+
+@Stable
+internal class AlbumDockActions {
+    var startEnabled by mutableStateOf(false)
+    var onStart: () -> Unit = {}
 }
 
 /**
@@ -221,11 +234,13 @@ internal class ScrubberIndex(
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
-fun AlbumScreen(
+internal fun AlbumScreen(
     viewModel: WhittleViewModel,
     album: Album,
+    dockActions: AlbumDockActions?,
     onBack: () -> Unit,
     onStartSorting: () -> Unit,
+    onOpenBinItem: (MediaItem) -> Unit,
 ) {
     val ui by viewModel.state.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -261,8 +276,8 @@ fun AlbumScreen(
         }
     }
 
-    val items = remember(album.id, ui.allMedia, settings.mediaFilter) { viewModel.mediaForAlbum(album) }
-
+    val library = ui.allMedia
+    val mediaFilter = settings.mediaFilter
     val favoritesEnabled by viewModel.favoritesEnabled.collectAsStateWithLifecycle()
     val markedIds = remember(ui.marked) { ui.marked.mapTo(HashSet()) { it.id } }
     // With the favourite feature off, treat nothing as favourited so no yellow stars show and
@@ -273,10 +288,7 @@ fun AlbumScreen(
     val keptIds = ui.kept
     val selectedIds = ui.selectedIds
 
-    val selectedInAlbumCount = remember(items, selectedIds) { items.count { selectedIds.contains(it.id) } }
-    val reviewedInAlbumCount = remember(items, markedIds, favoritedIds, keptIds) {
-        items.count { markedIds.contains(it.id) || favoritedIds.contains(it.id) || keptIds.contains(it.id) }
-    }
+    fun isReviewed(id: Long): Boolean = id in markedIds || id in keptIds || id in favoritedIds
 
     // The eye. Open: everything is shown, sorted photos marked with their colour. Closed: sorted
     // photos leave the grid entirely, so what remains is exactly what still needs a decision.
@@ -285,40 +297,51 @@ fun AlbumScreen(
     // would make every sorted photo reappear the moment you long-press, reflowing the grid out
     // from under your finger mid-gesture.
     val hideSorted = !showIndicators
-    val filteredItems = remember(items, hideSorted, markedIds, favoritedIds, keptIds) {
-        if (hideSorted) {
-            items.filter { item ->
-                !markedIds.contains(item.id) &&
-                        !keptIds.contains(item.id) &&
-                        !favoritedIds.contains(item.id)
-            }
-        } else {
-            items
-        }
-    }
+    val hiddenMarkedIds = if (hideSorted) markedIds else emptySet()
+    val hiddenKeptIds = if (hideSorted) keptIds else emptySet()
+    val hiddenFavoritedIds = if (hideSorted) favoritedIds else emptySet()
 
     val todayLabel = stringResource(R.string.date_today)
     val yesterdayLabel = stringResource(R.string.date_yesterday)
+    val gridSource = remember(
+        library, album.id, mediaFilter, sortOrder, todayLabel, yesterdayLabel, hideSorted,
+        hiddenMarkedIds, hiddenKeptIds, hiddenFavoritedIds,
+    ) { Any() }
 
     // Move heavy filtering, sorting, grouping AND the scrubber index off the main thread so the UI
     // stays responsive even for huge albums.
     val processedData by androidx.compose.runtime.produceState(
         initialValue = AlbumGridData.Empty,
-        filteredItems, sortOrder, todayLabel, yesterdayLabel
+        gridSource,
     ) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            val sorted = sortMedia(filteredItems, sortOrder)
+            val bucketItems = if (album.isAll) library else library.filter { it.bucketId == album.id }
+            val items = filterMedia(bucketItems, mediaFilter)
+            val visibleItems = if (hideSorted) {
+                items.filterNot { item ->
+                    item.id in hiddenMarkedIds || item.id in hiddenKeptIds || item.id in hiddenFavoritedIds
+                }
+            } else items
+            // The library is already newest-first and filtering preserves that order.
+            val sorted = if (sortOrder == SortOrder.NewestFirst) visibleItems else sortMedia(visibleItems, sortOrder)
             val grouped = if (sortOrder == SortOrder.LargestFirst) {
                 emptyList()
             } else {
                 groupByDate(sorted, todayLabel, yesterdayLabel)
             }
-            AlbumGridData(sorted, grouped, ScrubberIndex.of(grouped))
+            AlbumGridData(items, sorted, grouped, ScrubberIndex.of(grouped), source = gridSource)
         }
     }
+    val items = processedData.albumItems
     val sorted = processedData.items
     val grouped = processedData.grouped
     val scrubber = processedData.scrubber
+    val selectedInAlbumCount = if (selectionMode) {
+        remember(items, selectedIds) { items.count { it.id in selectedIds } }
+    } else 0
+    val reviewedInAlbumCount = if (isSelectionActive) {
+        remember(items, markedIds, favoritedIds, keptIds) { items.count { isReviewed(it.id) } }
+    } else 0
 
     // Item animations while the grid is being flung are pure cost: nobody can see a 300 ms
     // cross-fade on a tile that is already gone, and running one per cell competes with decoding
@@ -331,12 +354,64 @@ fun AlbumScreen(
     val density = LocalDensity.current.density
     val thumbPx = remember(density) { (120 * density).toInt().coerceIn(360, 1080) }
 
+    // Keep the previous grid visible during a reorder or filter change without letting its old
+    // items feed the next selection or deck.
+    val gridIsCurrent = processedData.source === gridSource
+    val canSort = remember(sorted, markedIds) { sorted.any { it.id !in markedIds } }
     fun startFrom(item: MediaItem?) {
         viewModel.startSession(album, sorted, item)
         onStartSorting()
     }
-    fun onThumbClick(item: MediaItem) {
-        if (isSelectionActive) viewModel.toggleSelect(item) else startFrom(item)
+
+    SideEffect {
+        dockActions?.let { actions ->
+            val selectAll = manualSelectionMode && !selectionMode
+            actions.startEnabled = gridIsCurrent && (if (selectAll) sorted.isNotEmpty() else canSort)
+            actions.onStart = {
+                if (actions.startEnabled) {
+                    if (selectAll) viewModel.toggleSelectAll(sorted) else startFrom(null)
+                }
+            }
+        }
+    }
+
+    // A retained tile keeps its click callback across selection and sorting changes.
+    val onThumbClick by rememberUpdatedState<(MediaItem) -> Unit> { item ->
+        val current = viewModel.state.value
+        if (gridIsCurrent) {
+            when {
+                current.selectionActive || current.manualSelectionActive -> viewModel.toggleSelect(item)
+                item.id !in markedIds -> startFrom(item)
+                !BuildConfig.IS_FULL -> onOpenBinItem(item)
+                else -> Unit
+            }
+        }
+    }
+    val onThumbSelect by rememberUpdatedState<(MediaItem) -> Unit> { item ->
+        if (gridIsCurrent) viewModel.toggleSelect(item)
+    }
+
+    fun LazyGridScope.mediaThumbs(media: List<MediaItem>) {
+        items(media, key = { it.id }, contentType = { "photo" }) { item ->
+            MediaThumb(
+                item = item,
+                marked = item.id in markedIds,
+                kept = item.id in keptIds,
+                favorited = item.id in favoritedIds,
+                selected = item.id in selectedIds,
+                selectionMode = isSelectionActive,
+                showSize = showSizes,
+                showIndicators = indicatorsVisible,
+                thumbPx = thumbPx,
+                onClick = remember(item) { { onThumbClick(item) } },
+                onSelect = remember(item) { { onThumbSelect(item) } },
+                onClearStatus = { viewModel.clearStatus(item) },
+                onOpenWith = { openWith(context, item) },
+                onTrash = { viewModel.trashItem(item) },
+                onDelete = { viewModel.deleteItem(item) },
+                modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = thumbFadeOutSpec),
+            )
+        }
     }
 
     Scaffold(
@@ -412,13 +487,20 @@ fun AlbumScreen(
                     }
 
                     // The eye: closed hides everything already sorted, leaving only what's left to do.
-                    IconButton(onClick = { viewModel.setShowIndicators(!showIndicators) }) {
+                    IconButton(onClick = {
+                        if (showIndicators && selectedIds.any { isReviewed(it) }) {
+                            // Keep the selection on items that will still be shown.
+                            val hiddenSelection = items.filter { it.id in selectedIds && isReviewed(it.id) }
+                            viewModel.toggleSelectAll(hiddenSelection)
+                        }
+                        viewModel.setShowIndicators(!showIndicators)
+                    }) {
                         Icon(
-                            imageVector = if (indicatorsVisible) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
+                            imageVector = if (showIndicators) Icons.Filled.Visibility else Icons.Filled.VisibilityOff,
                             contentDescription = stringResource(
                                 if (showIndicators) R.string.cd_hide_sorted else R.string.cd_show_sorted,
                             ),
-                            tint = if (indicatorsVisible) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = if (showIndicators) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
 
@@ -464,32 +546,7 @@ fun AlbumScreen(
                     // animateItem(): when the list reflows (sort change, "only unsorted",
                     // restores/deletes), tiles glide to their new spot instead of teleporting.
                     if (grouped.isEmpty()) {
-                        items(sorted, key = { it.id }, contentType = { "photo" }) { item ->
-                            val onClick = remember(item) { { onThumbClick(item) } }
-                            val onSelect = remember(item) { { viewModel.toggleSelect(item) } }
-                            val onClearStatus = remember(item) { { viewModel.clearStatus(item) } }
-                            val onOpenWith = remember(item) { { openWith(context, item) } }
-                            val onTrash = remember(item) { { viewModel.trashItem(item) } }
-                            val onDelete = remember(item) { { viewModel.deleteItem(item) } }
-                            MediaThumb(
-                                item = item,
-                                marked = markedIds.contains(item.id),
-                                kept = keptIds.contains(item.id),
-                                favorited = favoritedIds.contains(item.id),
-                                selected = selectedIds.contains(item.id),
-                                selectionMode = isSelectionActive,
-                                showSize = showSizes,
-                                showIndicators = indicatorsVisible,
-                                thumbPx = thumbPx,
-                                onClick = onClick,
-                                onSelect = onSelect,
-                                onClearStatus = onClearStatus,
-                                onOpenWith = onOpenWith,
-                                onTrash = onTrash,
-                                onDelete = onDelete,
-                                modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = thumbFadeOutSpec),
-                            )
-                        }
+                        mediaThumbs(sorted)
                     } else {
                         grouped.forEach { (label, groupItems) ->
                             val groupKey = "header_${label}_${groupItems.firstOrNull()?.id ?: 0L}"
@@ -501,38 +558,15 @@ fun AlbumScreen(
                                     label = label,
                                     allSelected = allSelected,
                                     onToggle = {
-                                        if (!isSelectionActive) viewModel.toggleManualSelection()
-                                        viewModel.toggleSelectAll(groupItems)
+                                        if (gridIsCurrent) {
+                                            if (!isSelectionActive) viewModel.toggleManualSelection()
+                                            viewModel.toggleSelectAll(groupItems)
+                                        }
                                     },
                                     modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = thumbFadeOutSpec),
                                 )
                             }
-                            items(groupItems, key = { it.id }, contentType = { "photo" }) { item ->
-                                val onClick = remember(item) { { onThumbClick(item) } }
-                                val onSelect = remember(item) { { viewModel.toggleSelect(item) } }
-                                val onClearStatus = remember(item) { { viewModel.clearStatus(item) } }
-                                val onOpenWith = remember(item) { { openWith(context, item) } }
-                                val onTrash = remember(item) { { viewModel.trashItem(item) } }
-                                val onDelete = remember(item) { { viewModel.deleteItem(item) } }
-                                MediaThumb(
-                                    item = item,
-                                    marked = markedIds.contains(item.id),
-                                    kept = keptIds.contains(item.id),
-                                    favorited = favoritedIds.contains(item.id),
-                                    selected = selectedIds.contains(item.id),
-                                    selectionMode = isSelectionActive,
-                                    showSize = showSizes,
-                                    showIndicators = indicatorsVisible,
-                                    thumbPx = thumbPx,
-                                    onClick = onClick,
-                                    onSelect = onSelect,
-                                    onClearStatus = onClearStatus,
-                                    onOpenWith = onOpenWith,
-                                    onTrash = onTrash,
-                                    onDelete = onDelete,
-                                    modifier = Modifier.animateItem(fadeInSpec = null, fadeOutSpec = thumbFadeOutSpec),
-                                )
-                            }
+                            mediaThumbs(groupItems)
                         }
                     }
                 }
