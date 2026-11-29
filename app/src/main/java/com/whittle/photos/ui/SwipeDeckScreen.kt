@@ -88,8 +88,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntSize
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.SingletonImageLoader
-import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
+import coil3.compose.rememberAsyncImagePainter
 import coil3.request.ImageRequest
 import coil3.size.Size
 import com.whittle.photos.R
@@ -638,7 +638,6 @@ private fun DeckCard(
             2 -> 2.dp
             else -> 6.dp
         },
-        showBackdrop = slot.depth < 2,
         contentScale = zoom,
         contentOffset = pan,
         deckSize = controller.size,
@@ -825,7 +824,6 @@ private fun MediaCard(
     onToggleSound: () -> Unit,
     elevation: Dp,
     modifier: Modifier = Modifier,
-    showBackdrop: Boolean = false,
     contentScale: Float = 1f,
     contentOffset: Offset = Offset.Zero,
     deckSize: IntSize = IntSize.Zero,
@@ -870,48 +868,17 @@ private fun MediaCard(
         color = MaterialTheme.colorScheme.surfaceContainerHighest,
     ) {
         Box(Modifier.fillMaxSize()) {
-            // Blurred, dimmed backdrop acts as an ambient "lightbox" so the photo
-            // sits in focus and aspect-ratio letterboxing never shows empty bars.
-            // Rendered on the top + next card so it's already visible mid-swipe.
-            // Can be turned off in Theme settings (then letterboxing is the plain card colour).
-            if (showBackdrop && LocalDeckBlur.current && !(item.isJxlFile && !LocalJxlEnabled.current)) {
-                val backdropModifier = Modifier.matchParentSize().blur(12.dp)
-                if (videoPoster == null) {
-                    val context = LocalContext.current
-                    val request = remember(context, item.uri) {
-                        ImageRequest.Builder(context)
-                            .data(item.uri)
-                            .size(Size(BackdropSourcePx, BackdropSourcePx))
-                            .build()
-                    }
-                    AsyncImage(
-                        model = request,
-                        contentDescription = null,
-                        modifier = backdropModifier,
-                        contentScale = ContentScale.Crop,
-                    )
-                } else {
-                    // The foreground and backdrop can draw the same poster without competing
-                    // MediaStore thumbnail requests for an incoming video.
-                    Image(videoPoster, null, backdropModifier, contentScale = ContentScale.Crop)
-                }
-                val hasBackdrop = videoPoster == null ||
-                    videoPoster.state.collectAsState().value is AsyncImagePainter.State.Success
-                if (hasBackdrop) {
-                    Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.52f)))
-                }
-            }
-
-            // Foreground: the media itself, in its true aspect ratio. ProgressiveImage shows a
-            // cached low-res layer instantly and sharpens when the full decode lands — heavy
-            // originals (JPEG XL) otherwise leave the card blank for seconds.
             if (videoPoster != null) {
-                if (playback != null) {
-                    VideoSurface(state = playback, modifier = Modifier.fillMaxSize(), poster = videoPoster)
-                } else {
-                    Image(videoPoster, item.displayName, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                VideoSurface(
+                    state = playback,
+                    modifier = Modifier.fillMaxSize(),
+                    poster = videoPoster,
+                    posterDescription = item.displayName,
+                ) {
+                    DeckBackdrop(item, videoPoster)
                 }
             } else {
+                DeckBackdrop(item)
                 ProgressiveImage(
                     item = item,
                     contentDescription = item.displayName,
@@ -983,6 +950,33 @@ private fun MediaCard(
 
             overlay()
         }
+    }
+}
+
+@Composable
+private fun BoxScope.DeckBackdrop(item: MediaItem, videoPoster: AsyncImagePainter? = null) {
+    if (!LocalDeckBlur.current || (item.isJxlFile && !LocalJxlEnabled.current)) return
+
+    val painter = videoPoster ?: run {
+        val context = LocalContext.current
+        val request = remember(context, item.uri) {
+            ImageRequest.Builder(context)
+                .data(item.uri)
+                .size(Size(BackdropSourcePx, BackdropSourcePx))
+                .build()
+        }
+        rememberAsyncImagePainter(request)
+    }
+    val isLoaded = painter.state.collectAsState().value is AsyncImagePainter.State.Success
+    val alpha by animateFloatAsState(
+        targetValue = if (isLoaded) 1f else 0f,
+        animationSpec = tween(Motion.Fast),
+        label = "backdropAlpha",
+    )
+    // The scrim and the blurred image fade in together when this keyed card loads its preview.
+    Box(Modifier.matchParentSize().graphicsLayer { this.alpha = alpha }) {
+        Image(painter, null, Modifier.matchParentSize().blur(12.dp), contentScale = ContentScale.Crop)
+        Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.52f)))
     }
 }
 

@@ -4,12 +4,11 @@ import android.net.Uri
 import android.view.LayoutInflater
 import android.view.TextureView
 import androidx.annotation.OptIn
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -41,7 +40,6 @@ import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -49,6 +47,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -219,15 +218,20 @@ internal fun WithSharedExoPlayer(content: @Composable () -> Unit) {
 
 @OptIn(markerClass = [UnstableApi::class])
 @Composable
-fun VideoSurface(
-    state: VideoPlaybackState,
+internal fun VideoSurface(
+    state: VideoPlaybackState?,
     modifier: Modifier = Modifier,
     poster: Painter? = null,
-    coverColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
+    posterDescription: String? = null,
+    backgroundColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
+    backdrop: @Composable BoxScope.() -> Unit = {},
 ) {
-    key(state) {
-        var texture by remember { mutableStateOf<TextureView?>(null) }
-        var showVideo by remember { mutableStateOf(false) }
+    var texture by remember(state) { mutableStateOf<TextureView?>(null) }
+    var showVideo by remember(state) { mutableStateOf(false) }
+    val tapToPlay = if (state != null) {
+        Modifier.pointerInput(state) { detectTapGestures { state.togglePlay() } }
+    } else Modifier
+    if (state != null) {
         LaunchedEffect(state) {
             snapshotFlow { state.firstFrameRendered }.first { it }
             // Media3 reports the frame when it submits the decoder buffer. The texture can
@@ -237,33 +241,36 @@ fun VideoSurface(
             } while ((texture?.surfaceTexture?.timestamp ?: 0L) == 0L)
             showVideo = true
         }
-        val coverAlpha by animateFloatAsState(
-            targetValue = if (showVideo) 0f else 1f,
-            animationSpec = tween(durationMillis = 120),
-            label = "videoCoverAlpha",
-        )
-        Box(modifier.pointerInput(state) { detectTapGestures { state.togglePlay() } }) {
-            AndroidView(
-                factory = { ctx ->
-                    (LayoutInflater.from(ctx).inflate(R.layout.view_video, null) as PlayerView).apply {
-                        texture = videoSurfaceView as TextureView
-                        player = state.player
-                    }
-                },
-                onRelease = {
-                    texture = null
-                    it.player = null
-                },
-                modifier = Modifier.matchParentSize(),
-            )
-            // An opaque cover masks the whole player even if the poster is still decoding.
-            // Leave the native view visible underneath so the TextureView can draw its buffer.
-            if (coverAlpha > 0f) {
-                Box(Modifier.matchParentSize().graphicsLayer { alpha = coverAlpha }.background(coverColor)) {
-                    if (poster != null) {
-                        Image(poster, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-                    }
-                }
+    }
+    Box(modifier.then(tapToPlay)) {
+        if (state != null) {
+            key(state) {
+                AndroidView(
+                    factory = { ctx ->
+                        (LayoutInflater.from(ctx).inflate(R.layout.view_video, null) as PlayerView).apply {
+                            texture = videoSurfaceView as TextureView
+                            player = state.player
+                        }
+                    },
+                    onRelease = {
+                        texture = null
+                        it.player = null
+                    },
+                    // Let the texture draw beneath the opaque backdrop until a frame is ready.
+                    // The same backdrop then remains visible in the player's transparent bars.
+                    modifier = Modifier.matchParentSize().zIndex(if (showVideo) 1f else -1f),
+                )
+            }
+        }
+        Box(Modifier.matchParentSize().background(backgroundColor)) {
+            backdrop()
+            if (!showVideo && poster != null) {
+                Image(
+                    poster,
+                    posterDescription,
+                    Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Fit,
+                )
             }
         }
     }
