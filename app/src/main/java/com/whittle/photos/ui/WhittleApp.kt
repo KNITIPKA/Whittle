@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import kotlinx.coroutines.CancellationException
@@ -118,19 +119,17 @@ fun WhittleApp(viewModel: WhittleViewModel = viewModel()) {
         ActivityResultContracts.StartIntentSenderForResult(),
     ) { result -> viewModel.onOpCompleted(result.resultCode == Activity.RESULT_OK) }
 
-    LaunchedEffect(Unit) {
-        viewModel.mediaOps.collect { sender ->
-            opLauncher.launch(
-                IntentSenderRequest.Builder(sender)
-                    // The request needs write access to the media it is about to trash/favourite.
-                    .setFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION, 0)
-                    .build(),
-                // Launch MediaProvider's activity BEHIND ours. With MANAGE_MEDIA granted it needs
-                // no input from the user, but it still starts a real activity — and in front, that
-                // is the "moving item to trash" panel that used to cover the deck mid-sort. Behind
-                // the task it does its work invisibly. (Same approach ReFra takes.)
-                ActivityOptionsCompat.makeTaskLaunchBehind(),
-            )
+    LaunchedEffect(viewModel) {
+        viewModel.mediaOpToLaunch.collect { request ->
+            if (request == null || !viewModel.claimMediaOp(request)) return@collect
+            // Safe needs the platform confirmation. Full can send its silent requests behind the app.
+            val options = if (favoritesEnabled) ActivityOptionsCompat.makeTaskLaunchBehind() else null
+            try {
+                opLauncher.launch(IntentSenderRequest.Builder(request.sender).build(), options)
+            } catch (error: RuntimeException) {
+                Log.w("WhittleApp", "Could not launch the MediaStore request", error)
+                viewModel.onOpCompleted(success = false)
+            }
         }
     }
 
