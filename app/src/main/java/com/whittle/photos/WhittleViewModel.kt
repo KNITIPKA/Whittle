@@ -176,20 +176,9 @@ class WhittleViewModel(app: Application) : AndroidViewModel(app) {
     private var launchedMediaOp: MediaOp? = null
     private var refreshLibraryAfterMediaOps = false
 
-    // --- Batched system media ops (the fix for the "moving item to trash" screen) ---
-    //
-    // Every MediaStore request has to be launched as an IntentSender, which starts MediaProvider's
-    // own activity. Even with MANAGE_MEDIA granted (so it needs no confirmation from the user) that
-    // activity still appears, and firing one PER SWIPE meant a progress panel kept flashing over
-    // the deck mid-sort — the single most disruptive thing about fast sorting.
-    //
-    // So swipe-driven ops (trash on swipe-left, favourite on swipe-up, and their undos) are
-    // collected here and sent as ONE request per type, a couple of seconds after the user stops
-    // swiping — or immediately when they leave the deck / background the app. Deliberate bulk
-    // actions (the bin's delete, the trash viewer's restore) still go straight out, because there
-    // the user is waiting on the result.
+    // MediaProvider can display progress even with MANAGE_MEDIA. Keep swipe decisions available
+    // for Undo until the user leaves the deck or opens the system trash.
     private val opBatcher = MediaOpBatcher()
-    private var batchFlushJob: Job? = null
 
     // A delete/trash awaiting in-app confirmation (only when MANAGE_MEDIA is granted, see below).
     private val _confirmRequest = MutableStateFlow<ConfirmRequest?>(null)
@@ -219,13 +208,6 @@ class WhittleViewModel(app: Application) : AndroidViewModel(app) {
         private const val TAG = "WhittleViewModel"
         private var instance: WhittleViewModel? = null
         fun getExistingInstance(): WhittleViewModel? = instance
-
-        /**
-         * How long after the last swipe the queued system trash/favourite requests are sent.
-         * Long enough that a normal sorting run never triggers one mid-flow, short enough that
-         * the system gallery stays roughly in step with what the user just did.
-         */
-        internal const val BATCH_FLUSH_DELAY_MS = 2_500L
     }
 
     init {
@@ -650,8 +632,7 @@ class WhittleViewModel(app: Application) : AndroidViewModel(app) {
 
     // --- Whittle Full deck actions (swipe left trashes to the system directly; right = keep) ---
 
-    /** Full, swipe left: move the photo to the SYSTEM trash immediately (silent), and advance.
-     *  The item stays in the cached deck/library until the session ends (endDeckSession). */
+    /** Full swipe-left advances the deck and schedules the photo for the system trash. */
     private fun trashTopFull() {
         val s = _state.value
         val item = s.deck.getOrNull(s.currentIndex) ?: return
@@ -664,8 +645,6 @@ class WhittleViewModel(app: Application) : AndroidViewModel(app) {
                 lastUndoDx = 0, lastUndoDy = 0, returnDx = -1, returnDy = 0, historyCount = history.size,
             )
         }
-        // Queued, not launched now. Swiping left used to fire a system trash request per card,
-        // which is what put the "moving item to trash" panel over the deck mid-sort.
         enqueueMediaOp(OpType.Trash, listOf(item))
     }
 
@@ -699,8 +678,6 @@ class WhittleViewModel(app: Application) : AndroidViewModel(app) {
     /** Drop the items trashed this Full session out of the cached library and rebuild albums —
      *  done once when leaving the deck, instead of on every swipe. */
     fun endDeckSession() {
-        // Leaving the deck: get every queued trash/favourite out to the system now, while the
-        // navigation animation covers the (task-behind) system request.
         flushPendingMediaOps()
         val ids = sessionTrashedIds.toHashSet()
         val confirmed = ids.intersect(confirmedSessionTrashIds)
@@ -961,29 +938,12 @@ class WhittleViewModel(app: Application) : AndroidViewModel(app) {
      */
     private fun enqueueMediaOp(type: OpType, items: List<MediaItem>) {
         opBatcher.enqueue(type, items)
-        scheduleBatchFlush()
+        flushPendingMediaOps()
     }
 
-    private fun scheduleBatchFlush() {
-        batchFlushJob?.cancel()
-        if (opBatcher.isEmpty) {
-            batchFlushJob = null
-            return
-        }
-        batchFlushJob = viewModelScope.launch {
-            delay(BATCH_FLUSH_DELAY_MS)
-            flushPendingMediaOps()
-        }
-    }
-
-    /**
-     * Send every queued swipe-driven op now. Called when the flush timer expires, when the user
-     * leaves the deck, and when the Activity pauses.
-     * Safe to call at any time, including when there is nothing queued.
-     */
-    fun flushPendingMediaOps() {
-        batchFlushJob?.cancel()
-        batchFlushJob = null
+    /** Commit a batch at the navigation boundary, without interrupting card gestures. */
+    internal fun flushPendingMediaOps() {
+        if (backStack.lastOrNull() == Route.Deck || opBatcher.isEmpty) return
         for ((type, items) in opBatcher.drain()) queueMediaOp(type, items, MediaOpSource.Swipe)
     }
 
@@ -1020,6 +980,7 @@ class WhittleViewModel(app: Application) : AndroidViewModel(app) {
 
     internal fun claimMediaOp(request: MediaOpLaunch): Boolean {
         if (_mediaOpToLaunch.value !== request) return false
+        if (request.operation.source == MediaOpSource.Swipe && backStack.lastOrNull() == Route.Deck) return false
         launchedMediaOp = request.operation
         _mediaOpToLaunch.value = null
         return true

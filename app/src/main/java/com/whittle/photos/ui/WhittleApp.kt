@@ -44,6 +44,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -53,11 +54,13 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityOptionsCompat
 import com.whittle.photos.theme.Motion
-import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.repeatOnLifecycle
 import com.whittle.photos.BuildConfig
-import com.whittle.photos.MainActivity
 import com.whittle.photos.ConfirmRequest
 import com.whittle.photos.R
 import com.whittle.photos.WhittleViewModel
@@ -65,6 +68,7 @@ import com.whittle.photos.data.Album
 import com.whittle.photos.data.MediaAccess
 import com.whittle.photos.data.MediaItem
 import com.whittle.photos.data.mediaAccess
+import kotlinx.coroutines.flow.combine
 
 internal sealed interface Route {
     data object Home : Route
@@ -122,29 +126,28 @@ fun WhittleApp(viewModel: WhittleViewModel = viewModel()) {
         ActivityResultContracts.StartIntentSenderForResult(),
     ) { result -> viewModel.onOpCompleted(result.resultCode == Activity.RESULT_OK) }
 
-    LaunchedEffect(viewModel) {
-        viewModel.mediaOpToLaunch.collect { request ->
-            if (request == null || !viewModel.claimMediaOp(request)) return@collect
-            // Safe needs the platform confirmation. Full can send its silent requests behind the app.
-            val options = if (favoritesEnabled) ActivityOptionsCompat.makeTaskLaunchBehind() else null
-            try {
-                opLauncher.launch(IntentSenderRequest.Builder(request.sender).build(), options)
-            } catch (error: RuntimeException) {
-                Log.w("WhittleApp", "Could not launch the MediaStore request", error)
-                viewModel.onOpCompleted(success = false)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(viewModel, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            val route = snapshotFlow { viewModel.backStack.lastOrNull() }
+            viewModel.mediaOpToLaunch.combine(route) { request, _ -> request }.collect { request ->
+                if (request == null || !viewModel.claimMediaOp(request)) return@collect
+                // Safe needs the platform confirmation. Full can launch its requests behind the app.
+                val options = if (favoritesEnabled) ActivityOptionsCompat.makeTaskLaunchBehind() else null
+                try {
+                    opLauncher.launch(IntentSenderRequest.Builder(request.sender).build(), options)
+                } catch (error: RuntimeException) {
+                    Log.w("WhittleApp", "Could not launch the MediaStore request", error)
+                    viewModel.onOpCompleted(success = false)
+                }
             }
         }
     }
 
-    LifecycleResumeEffect(Unit) {
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         hasMediaAccess = context.hasMediaAccess()
         viewModel.onMediaAccessResumed()
         viewModel.refreshFavoritesEnabled()
-        onPauseOrDispose {
-            // Going to the background: send any batched trash/favourite requests now rather than
-            // risking the process being killed with them still queued.
-            viewModel.flushPendingMediaOps()
-        }
     }
 
     // Show the first-run wizard until onboarding is done; also fall back to it if media access
@@ -215,7 +218,11 @@ private fun NavHost(viewModel: WhittleViewModel, favoritesEnabled: Boolean) {
     val trashVideos = remember(trashedItems) { trashedItems.count { it.isVideo } }
     val trashBytes = remember(trashedItems) { trashedItems.sumOf { it.sizeBytes } }
 
-    fun navigate(route: Route) = backStack.add(route)
+    fun navigate(route: Route) {
+        val leavingDeck = backStack.lastOrNull() == Route.Deck
+        backStack.add(route)
+        if (leavingDeck) viewModel.flushPendingMediaOps()
+    }
     fun pop() {
         if (backStack.size > 1) {
             val removed = backStack.removeAt(backStack.lastIndex)
@@ -255,12 +262,6 @@ private fun NavHost(viewModel: WhittleViewModel, favoritesEnabled: Boolean) {
 
     val current = backStack.last()
     val albumDockActions = remember(current) { AlbumDockActions() }
-    val context = LocalContext.current
-
-    LaunchedEffect(current) {
-        val activity = context as? MainActivity
-        activity?.setHdrModeEnabled(current == Route.Deck)
-    }
     val dockMode = when (current) {
         Route.Home -> if (ui.albumSelectionActive) DockMode.Select else DockMode.Browse
         is Route.AlbumDetail -> if (ui.selectionActive) DockMode.Select else DockMode.Browse
@@ -275,14 +276,28 @@ private fun NavHost(viewModel: WhittleViewModel, favoritesEnabled: Boolean) {
         is Route.TrashDetail -> DockMode.Trash
         else -> DockMode.Hidden
     }
+    val albumAction = albumDockAction(ui.manualSelectionActive, ui.selectionActive)
     val startEnabled = when (current) {
         Route.Home -> viewModel.allAlbum() != null
-        is Route.AlbumDetail -> albumDockActions.startEnabled
+        is Route.AlbumDetail -> {
+            val hideReviewed = !settings.showIndicators
+            val marked = if (hideReviewed || albumAction == AlbumDockAction.Sort) ui.marked else emptyList()
+            val kept = if (hideReviewed) ui.kept else emptySet()
+            val favorites = if (hideReviewed && favoritesEnabled) ui.favorited else emptyList()
+            val library = ui.allMedia
+            val filter = settings.mediaFilter
+            remember(current.album, library, filter, marked, kept, favorites) {
+                val excluded = marked.mapTo(HashSet()) { it.id }
+                excluded.addAll(kept)
+                favorites.mapTo(excluded) { it.id }
+                library.any { it.matchesAlbum(current.album, filter) && it.id !in excluded }
+            }
+        }
         else -> false
     }
     val onStart: () -> Unit = when (current) {
         Route.Home -> ({ startSortingAll() })
-        is Route.AlbumDetail -> ({ albumDockActions.onStart() })
+        is Route.AlbumDetail -> ({ albumDockActions.request(albumAction) })
         else -> ({})
     }
 

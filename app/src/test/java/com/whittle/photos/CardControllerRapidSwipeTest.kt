@@ -204,6 +204,7 @@ class CardControllerRapidSwipeTest {
         val c = controller(deck, harness).apply {
             canUndo = true
             onUndo = { undos++ }
+            onDeckChanged(deck, 1)
         }
 
         c.drag(Offset(0f, cardHeight * 0.5f))
@@ -213,8 +214,55 @@ class CardControllerRapidSwipeTest {
         assertEquals("the return must land, not ring", 0f, c.offsetY, 0.001f)
         assertEquals(0f, c.offsetX, 0.001f)
         assertEquals("a return removes no card", 0, harness.kept.size + harness.deleted.size)
-        // The preview is driven off downProgress; at rest it must read as fully gone.
         assertEquals(0f, c.downProgress, 0.001f)
+        assertEquals(1f, c.returnPreviewProgress, 0.001f)
+
+        c.onDeckChanged(deck, 0)
+
+        assertEquals(0f, c.returnPreviewProgress, 0.001f)
+        assertEquals(0L, c.topItem?.id)
+    }
+
+    @Test
+    fun `a sideways swipe that drifts down never triggers return`() {
+        val deck = List(3) { item(it.toLong()) }
+        val harness = Harness()
+        var undos = 0
+        val c = controller(deck, harness).apply {
+            canUndo = true
+            onUndo = { undos++ }
+            onDeckChanged(deck, 1)
+        }
+
+        c.drag(Offset(-40f, 10f))
+        c.drag(Offset(-250f, 490f))
+
+        assertEquals(0f, c.returnPreviewProgress, 0.001f)
+        c.onDragEnd()
+        assertEquals(0, undos)
+        assertEquals(1, harness.deleted.size)
+    }
+
+    @Test
+    fun `a cancelled downward drag never commits and cannot affect the next swipe`() {
+        val deck = List(3) { item(it.toLong()) }
+        val harness = Harness()
+        var undos = 0
+        val c = controller(deck, harness).apply {
+            canUndo = true
+            onUndo = { undos++ }
+            onDeckChanged(deck, 1)
+        }
+
+        c.drag(Offset(0f, 500f))
+        c.settleToCenter()
+        c.onDragEnd()
+
+        assertEquals(0, undos)
+        assertEquals(0f, c.returnPreviewProgress, 0.001f)
+        c.swipe(400f)
+        assertEquals(0, undos)
+        assertEquals(1, harness.kept.size)
     }
 
     @Test

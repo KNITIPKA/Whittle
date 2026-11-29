@@ -2,7 +2,6 @@ package com.whittle.photos
 
 import android.app.Activity
 import android.content.Intent
-import android.content.pm.ActivityInfo
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -55,7 +54,6 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()   // system splash until the first Compose frame (no white flash)
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setHdrModeEnabled(false)
         requestHighRefreshRate()
 
         setContent {
@@ -129,18 +127,6 @@ class MainActivity : ComponentActivity() {
      * rest but keeps swipes and scrolling buttery when content is animating. Some OEMs
      * otherwise cap apps at 60 Hz unless they opt in like this.
      */
-    fun setHdrModeEnabled(enabled: Boolean) {
-        if (Build.VERSION.SDK_INT >= 35) {
-            if (enabled) {
-                window.setColorMode(ActivityInfo.COLOR_MODE_HDR)
-                window.setDesiredHdrHeadroom(0.0f)
-            } else {
-                window.setColorMode(ActivityInfo.COLOR_MODE_DEFAULT)
-                window.setDesiredHdrHeadroom(1.0f)
-            }
-        }
-    }
-
     private fun requestHighRefreshRate() {
         if (Build.VERSION.SDK_INT >= 36) {
             val display = display
