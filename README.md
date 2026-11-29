@@ -1,23 +1,19 @@
 <div align="center">
-  <img src="docs/readme/whittle-icon.svg" alt="" width="92" height="92">
-  <h1>Whittle</h1>
-  <p><strong>Clean up your camera roll, one swipe at a time.</strong></p>
-  <p>Review photos and videos. Keep your favourites and clear out the rest.</p>
+  <h1><img src="docs/readme/whittle-icon.svg" alt="" width="52" height="52" align="absmiddle"> Whittle</h1>
+  <p><strong>Sort photos and videos with a swipe.</strong></p>
   <p>
     <a href="https://github.com/KNITIPKA/Whittle/releases/latest"><img src="docs/readme/download.svg" alt="Download Whittle" width="172" height="36"></a>
     <a href="#which-edition-should-i-get"><img src="docs/readme/editions.svg" alt="Compare editions" width="160" height="36"></a>
   </p>
-  <p>Android 13 or newer · Works offline</p>
+  <p>Android 13+ · Works offline</p>
 </div>
 
 ## Which edition should I get?
 
-| Edition | What happens when you swipe left |
-| --- | --- |
-| **Safe** · Start here | Items go into Whittle’s bin. Review or restore them there. Android asks you to confirm before deleting them. |
-| **Full** | Items move to Android’s trash when you leave sorting or open the trash. You can also mark favourites. Full asks for Android’s **Media management** permission. |
+- **Safe** is a good place to start. Review or restore items in Whittle’s bin. Android asks you to confirm before deleting them.
+- **Full** uses Android’s trash and lets you mark favourites. It applies your swipes when you leave sorting or open the trash. It needs Android’s **Media management** permission.
 
-On your phone, open the [latest release](https://github.com/KNITIPKA/Whittle/releases/latest). Under **Assets**, download the APK that starts with **Whittle-Safe** or **Whittle-Full**, then open it to install.
+Open the [latest release](https://github.com/KNITIPKA/Whittle/releases/latest) on your phone. Under **Assets**, download the **Whittle-Safe** or **Whittle-Full** APK, then open it to install.
 
 ## Start sorting
 
