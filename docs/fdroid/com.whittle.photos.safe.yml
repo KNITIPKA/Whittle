@@ -7,12 +7,12 @@ Changelog: https://github.com/KNITIPKA/Whittle/blob/main/CHANGELOG.md
 
 RepoType: git
 Repo: https://github.com/KNITIPKA/Whittle.git
-Binaries: https://github.com/KNITIPKA/Whittle/releases/download/v%v/Whittle-Safe-v%v.apk
+Binaries: https://github.com/KNITIPKA/Whittle/releases/download/v1.00/Whittle-Safe-v1.00.apk
 
 Builds:
-  - versionName: '0.81'
-    versionCode: 81
-    commit: v0.81
+  - versionName: '1.0'
+    versionCode: 100
+    commit: v1.00
     subdir: app
     gradle:
       - safe
@@ -23,5 +23,5 @@ AllowedAPKSigningKeys: b9ddf30c511f1b875ab88cb0d6aa8767230cef1447b1103484bcd6668
 
 AutoUpdateMode: None
 UpdateCheckMode: Tags
-CurrentVersion: '0.81'
-CurrentVersionCode: 81
+CurrentVersion: '1.0'
+CurrentVersionCode: 100

@@ -13,12 +13,6 @@ A polished, fully offline Material You photo sorter for Android.
 
 </div>
 
-> **Pre-release 0.80.** Whittle is complete and in daily use, but it has not had a 1.0 audit yet.
-> Expect the occasional rough edge, and read the note under [Editions](#editions) before
-> installing the Full edition.
-
----
-
 ## What it does
 
 Cleaning up a camera roll is boring because gallery apps make you tap, select, confirm, repeat.
@@ -31,8 +25,8 @@ Whittle turns it into one gesture per photo:
 | Swipe **up** | Favourite *(Full edition only)* |
 | Swipe **down** | Undo the last decision |
 
-Photos you bin are only *marked* — nothing is destroyed until you tap Delete on the bin and
-confirm once for the whole batch.
+Safe collects marked photos in an in-app bin. Full moves marked items to the system trash
+when you leave the sorting deck or open the trash.
 
 ## Highlights
 
@@ -79,8 +73,8 @@ Both editions install side by side (`com.whittle.photos.safe` / `com.whittle.pho
 
 Download an APK from the [latest release](https://github.com/KNITIPKA/Whittle/releases/latest):
 
-- `Whittle-Safe-0.80.apk` — the cautious edition
-- `Whittle-Full-0.80.apk` — the direct-action edition
+- `Whittle-Safe-v1.00.apk` — the cautious edition
+- `Whittle-Full-v1.00.apk` — the direct-action edition
 
 Verify the download against the published `SHA256SUMS.txt` if you like:
 

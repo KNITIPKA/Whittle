@@ -1,8 +1,15 @@
 # Changelog
 
 All notable changes to Whittle are documented here. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project aims at
-[Semantic Versioning](https://semver.org/spec/v2.0.0.html) once it reaches 1.0.
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [1.0] – 2026-11-30
+
+### Changed
+
+- Reviewed the eight in-app languages and updated onboarding and trash text to reflect when Full applies swipe decisions.
+- Dates, decimal separators and file-size units follow the selected app language.
+- Settings shows the stable version number.
 
 ## 0.84 – 2026-11-30
 
@@ -82,4 +89,5 @@ diff against an earlier public version — there wasn't one.
 
 - No `INTERNET` permission, no analytics, no Play Services, and cloud Auto Backup disabled.
 
+[1.0]: https://github.com/KNITIPKA/Whittle/releases/tag/v1.00
 [0.80]: https://github.com/KNITIPKA/Whittle/releases/tag/v0.80
