@@ -23,14 +23,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.withFrameMillis
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -50,25 +51,30 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.ui.PlayerView
 import com.whittle.photos.R
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 
 /** Holds an [ExoPlayer] and observable playback position for scrubbing. */
 @Stable
 @OptIn(markerClass = [UnstableApi::class])
 class VideoPlaybackState(
     val player: ExoPlayer,
-    /** False when the player is borrowed from [LocalSharedExoPlayer] and must outlive this state. */
-    internal val ownsPlayer: Boolean = true,
 ) {
-    /** Kept so it can be detached again. A borrowed player outlives this state, so leaving the
-     *  listener attached would pile one up per card swiped and keep every dead state reachable. */
-    internal var frameListener: Player.Listener? = null
-
     var positionMs by mutableLongStateOf(0L)
     var durationMs by mutableLongStateOf(0L)
-    var isPlaying by mutableStateOf(true)
+        private set
+    var isPlaying by mutableStateOf(false)
+        private set
+    var playWhenReady by mutableStateOf(true)
+        private set
     var scrubbing by mutableStateOf(false)
     var firstFrameRendered by mutableStateOf(false)
+
+    internal fun updatePlayback() {
+        durationMs = player.duration.coerceAtLeast(0L)
+        isPlaying = player.isPlaying
+        playWhenReady = player.playWhenReady
+        if (!scrubbing) positionMs = player.currentPosition
+    }
 
     fun seekTo(ms: Long) {
         val clamped = ms.coerceIn(0L, durationMs.coerceAtLeast(0L))
@@ -77,24 +83,11 @@ class VideoPlaybackState(
     }
 
     fun togglePlay() {
-        if (player.isPlaying) player.pause() else player.play()
-        isPlaying = player.isPlaying
+        if (player.playWhenReady) player.pause() else player.play()
     }
 }
 
-/**
- * An [ExoPlayer] shared by every video card on a screen, provided near the screen root.
- *
- * Building an ExoPlayer is expensive — renderer construction plus codec setup, much of it on the
- * calling thread — and the deck used to build and release a whole new one for every video card the
- * user swiped past. On a folder of videos that put a fresh player construction in the middle of
- * every single swipe. Reusing one instance and just re-pointing it at the next file turns that into
- * a `setMediaItem` call.
- *
- * Null when no shared player has been provided; [rememberVideoPlaybackState] then falls back to
- * owning its own (the bin's single-item viewer, where reuse buys nothing).
- */
-internal val LocalSharedExoPlayer = staticCompositionLocalOf<ExoPlayer?> { null }
+private val LocalSharedExoPlayer = staticCompositionLocalOf<Lazy<ExoPlayer>?> { null }
 
 /**
  * Creates (or borrows) a looped, muted-by-default player for [uri] and keeps [VideoPlaybackState]
@@ -102,99 +95,81 @@ internal val LocalSharedExoPlayer = staticCompositionLocalOf<ExoPlayer?> { null 
  */
 @OptIn(markerClass = [UnstableApi::class])
 @Composable
-fun rememberVideoPlaybackState(uri: Uri, soundEnabled: Boolean): VideoPlaybackState {
+fun rememberVideoPlaybackState(uri: Uri, soundEnabled: Boolean): VideoPlaybackState? {
     val context = LocalContext.current
     val shared = LocalSharedExoPlayer.current
-    val state = remember(uri, shared) {
-        val player = shared ?: ExoPlayer.Builder(context).build()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var state by remember(uri, shared, lifecycle) { mutableStateOf<VideoPlaybackState?>(null) }
+
+    // The previous card must release its media before the next card binds to the shared player.
+    // DisposableEffect setup runs after the old effects are disposed when Compose applies changes.
+    DisposableEffect(uri, shared, lifecycle) {
+        val player = shared?.value ?: ExoPlayer.Builder(context).build()
+        val playback = VideoPlaybackState(player)
+        val listener = object : Player.Listener {
+            override fun onRenderedFirstFrame() {
+                playback.firstFrameRendered = true
+            }
+            override fun onEvents(player: Player, events: Player.Events) {
+                playback.updatePlayback()
+            }
+        }
+        player.addListener(listener)
         player.apply {
-            // Snap seeks to the nearest keyframe. The default is an EXACT seek, which has to decode
-            // forward from the preceding keyframe to hit the requested position — on a large file
-            // with sparse keyframes that is seconds of solid decoding per scrub, holding the codec
-            // and the I/O the whole time. For scrubbing a gallery video, landing on the nearest
-            // keyframe is both what the user wants and effectively instant.
+            // Keyframe seeks avoid decoding forward through a long GOP on every scrub.
             setSeekParameters(SeekParameters.CLOSEST_SYNC)
             setMediaItem(MediaItem.fromUri(uri))
             repeatMode = Player.REPEAT_MODE_ONE
             volume = if (soundEnabled) 1f else 0f
-            playWhenReady = true
+            playWhenReady = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
             prepare()
         }
-        val created = VideoPlaybackState(player, ownsPlayer = shared == null)
-        val listener = object : Player.Listener {
-            override fun onRenderedFirstFrame() {
-                created.firstFrameRendered = true
-            }
-        }
-        created.frameListener = listener
-        player.addListener(listener)
-        created
-    }
+        playback.updatePlayback()
+        state = playback
 
-    LaunchedEffect(soundEnabled) {
-        state.player.volume = if (soundEnabled) 1f else 0f
-    }
-
-    // Playback position, sampled once per frame. It used to be polled on the same 160 ms timer as
-    // everything else, which meant the scrubber advanced roughly six times a second — visible as a
-    // stepping, jerky bar rather than a moving one. `currentPosition` is read off the renderer's
-    // clock and is cheap enough to ask for every frame, and the state write is skipped when the
-    // value hasn't changed, so a paused video costs nothing and recomposes nothing.
-    LaunchedEffect(state) {
-        while (true) {
-            withFrameMillis {
-                if (!state.scrubbing) {
-                    state.positionMs = state.player.currentPosition
-                }
-            }
-        }
-    }
-
-    // Duration and play/pause change rarely, so they stay on a slow timer.
-    LaunchedEffect(state) {
-        while (true) {
-            val duration = state.player.duration
-            state.durationMs = if (duration > 0) duration else 0L
-            if (!state.scrubbing) {
-                state.isPlaying = state.player.isPlaying
-            }
-            delay(200)
-        }
-    }
-
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, state) {
-        // Capture whether the video was actually playing at the moment we background, *before*
-        // pausing — the 160 ms poll loop above flips state.isPlaying to false right after the
-        // pause, so reading it on ON_START would never resume a video that had been playing.
-        var resumeOnStart = false
+        // Preserve the user's play intent even if the player was buffering at the time.
+        var resumeOnStart = true
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_STOP -> {
-                    resumeOnStart = state.player.isPlaying
-                    state.player.pause()
+                    resumeOnStart = player.playWhenReady
+                    player.pause()
                 }
-                Lifecycle.Event.ON_START -> if (resumeOnStart) state.player.play()
+                Lifecycle.Event.ON_START -> if (resumeOnStart) player.play()
                 else -> Unit
             }
         }
-        lifecycleOwner.lifecycle.addObserver(observer)
+        lifecycle.addObserver(observer)
         onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-            state.frameListener?.let { state.player.removeListener(it) }
-            state.frameListener = null
-            if (state.ownsPlayer) {
-                state.player.release()
+            lifecycle.removeObserver(observer)
+            player.removeListener(listener)
+            if (shared == null) {
+                player.release()
             } else {
-                // Borrowed: hand it back idle and unbound so the next card starts clean, but leave
-                // the (expensive) instance itself alive for reuse.
-                state.player.pause()
-                state.player.clearMediaItems()
+                player.pause()
+                player.clearMediaItems()
             }
         }
     }
 
-    return state
+    val playback = state
+    LaunchedEffect(playback, soundEnabled) {
+        playback?.player?.volume = if (soundEnabled) 1f else 0f
+    }
+    LaunchedEffect(playback) {
+        if (playback == null) return@LaunchedEffect
+        // Keep the scrubber smooth without waking the frame clock while paused or buffering.
+        snapshotFlow { playback.isPlaying && !playback.scrubbing }.collectLatest { trackPosition ->
+            if (trackPosition) {
+                while (true) {
+                    withFrameMillis {
+                        if (!playback.scrubbing) playback.positionMs = playback.player.currentPosition
+                    }
+                }
+            }
+        }
+    }
+    return playback
 }
 
 /**
@@ -205,9 +180,11 @@ fun rememberVideoPlaybackState(uri: Uri, soundEnabled: Boolean): VideoPlaybackSt
 @Composable
 internal fun WithSharedExoPlayer(content: @Composable () -> Unit) {
     val context = LocalContext.current
-    val player = remember { ExoPlayer.Builder(context).build() }
+    val player = remember(context) {
+        lazy(LazyThreadSafetyMode.NONE) { ExoPlayer.Builder(context).build() }
+    }
     DisposableEffect(player) {
-        onDispose { player.release() }
+        onDispose { if (player.isInitialized()) player.value.release() }
     }
     CompositionLocalProvider(LocalSharedExoPlayer provides player, content = content)
 }
@@ -223,12 +200,9 @@ fun VideoSurface(state: VideoPlaybackState, modifier: Modifier = Modifier) {
         label = "videoAlpha",
     )
     AndroidView(
-        factory = { ctx ->
-            (LayoutInflater.from(ctx).inflate(R.layout.view_video, null) as PlayerView).apply {
-                player = state.player
-            }
-        },
+        factory = { ctx -> LayoutInflater.from(ctx).inflate(R.layout.view_video, null) as PlayerView },
         update = { it.player = state.player },
+        onRelease = { it.player = null },
         // A plain tap anywhere on the video toggles play/pause. A drag isn't a tap, so the deck's
         // swipe still works; the on-screen controls sit on top and handle their own taps.
         modifier = modifier
@@ -249,16 +223,18 @@ fun VideoControls(
 ) {
     val duration = playback.durationMs.coerceAtLeast(1L)
     val position = playback.positionMs.coerceIn(0L, duration)
+    val elapsedText = remember(position / 1000) { formatDuration(position) }
+    val durationText = remember(duration) { formatDuration(duration) }
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = { playback.togglePlay() }) {
             Icon(
-                imageVector = if (playback.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                contentDescription = stringResource(if (playback.isPlaying) R.string.cd_pause else R.string.cd_play),
+                imageVector = if (playback.playWhenReady) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                contentDescription = stringResource(if (playback.playWhenReady) R.string.cd_pause else R.string.cd_play),
                 tint = tint,
             )
         }
         Text(
-            text = formatDuration(position),
+            text = elapsedText,
             style = MaterialTheme.typography.labelMedium,
             color = tint,
         )
@@ -283,7 +259,7 @@ fun VideoControls(
                 .padding(horizontal = 8.dp),
         )
         Text(
-            text = formatDuration(duration),
+            text = durationText,
             style = MaterialTheme.typography.labelMedium,
             color = tint,
         )

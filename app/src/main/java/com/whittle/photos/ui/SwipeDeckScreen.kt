@@ -981,7 +981,7 @@ private fun MediaCard(
             // Foreground: the media itself, in its true aspect ratio. ProgressiveImage shows a
             // cached low-res layer instantly and sharpens when the full decode lands — heavy
             // originals (JPEG XL) otherwise leave the card blank for seconds.
-            if (playback != null) {
+            if (item.isVideo && isTop) {
                 // First-frame poster under the player so there's no flash before playback starts.
                 ProgressiveImage(
                     item = item,
@@ -989,7 +989,7 @@ private fun MediaCard(
                     targetSize = cardTargetSize,
                     modifier = Modifier.fillMaxSize(),
                 )
-                VideoSurface(state = playback, modifier = Modifier.fillMaxSize())
+                if (playback != null) VideoSurface(state = playback, modifier = Modifier.fillMaxSize())
             } else {
                 ProgressiveImage(
                     item = item,
