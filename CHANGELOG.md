@@ -4,6 +4,12 @@ All notable changes to Whittle are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project aims at
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html) once it reaches 1.0.
 
+## 0.84 – 2026-11-30
+
+### Fixed
+
+- Keep the card's blurred backdrop in place when a video starts and when cards move forward in the stack.
+
 ## 0.83 – 2026-11-30
 
 ### Fixed
