@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="36" viewBox="0 0 160 36">
+  <rect x=".5" y=".5" width="159" height="35" rx="17.5" fill="#fff0da" stroke="#e0b880"/>
+  <rect x="16" y="11.5" width="7" height="10" rx="1.6" fill="none" stroke="#5c391e" stroke-width="1.5" transform="rotate(-12 19.5 16.5)"/>
+  <rect x="21" y="14.5" width="7" height="10" rx="1.6" fill="#fff0da" stroke="#5c391e" stroke-width="1.5" transform="rotate(12 24.5 19.5)"/>
+  <text x="36" y="23" fill="#5c391e" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="14" font-weight="650">Compare editions</text>
+</svg>
