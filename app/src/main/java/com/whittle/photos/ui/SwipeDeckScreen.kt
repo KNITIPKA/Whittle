@@ -114,7 +114,9 @@ private val CardShape = RoundedCornerShape(30.dp)
  *  indistinguishable wash, so decoding it any larger is wasted work. */
 private const val BackdropSourcePx = 96
 
-/** How many upcoming cards to warm. Photos only — see the prefetch loop. */
+private const val VisibleDeckCards = 3
+
+/** Furthest offset ahead of the top card to prefetch. */
 private const val PrefetchAhead = 6
 
 /** Whether cards draw the blurred "lightbox" backdrop (a deck setting). */
@@ -433,31 +435,26 @@ private fun CardDeck(
 ) {
     val context = LocalContext.current
 
-    // Warm up the cards beyond the visible three: by the time a card becomes visible its
-    // full-size image (or video poster frame) is already decoded, so fast consecutive swipes
-    // never catch a blank card. Pure cache warming — nothing on screen changes.
-    //
-    // The window used to be just two cards (+3..+4), which a fast thumb outruns instantly. Six
-    // ahead keeps the pipeline full at any realistic sorting speed. JPEG XL is warmed at the
-    // cheap thumbnail size rather than 1280 px: the grid/thumb tier is what makes the card appear
-    // instantly, and paying for a full preview decode on a photo that may never be reached is
-    // exactly what used to saturate the CPU (and the disk cache) during a fast run.
-    LaunchedEffect(media, currentIndex, controller.size) {
-        val size = controller.size
-        if (size.width <= 0 || size.height <= 0) return@LaunchedEffect
+    val size = controller.size
+    val jxlEnabled = LocalJxlEnabled.current
+    if (size.width > 0 && size.height > 0) {
         val loader = SingletonImageLoader.get(context)
-        for (i in currentIndex + 1..minOf(currentIndex + PrefetchAhead, media.lastIndex)) {
+        // Visible cards already load their own images. Keep one request per upcoming
+        // photo so overlapping windows share work and leaving the deck cancels unneeded loads.
+        for (i in currentIndex + VisibleDeckCards..minOf(currentIndex + PrefetchAhead, media.lastIndex)) {
             val item = media[i]
-            // Photos only. A video's poster frame is extracted with MediaMetadataRetriever, which
-            // on a large file is heavy and holds a hardware decoder; running six of those at once
-            // for cards the user may never reach can wedge the whole device. Videos load their
-            // frame when their card is actually reached.
-            if (item.isVideo) continue
-            val request = ImageRequest.Builder(context)
-                .data(item.uri)
-                .size(if (item.isJxlFile) Size(512, 512) else Size(size.width, size.height))
-                .build()
-            loader.enqueue(request)
+            // Poster extraction uses a hardware decoder. JPEG XL needs only its preview warmed.
+            if (item.isVideo || (item.isJxlFile && !jxlEnabled)) continue
+            val targetSize = if (item.isJxlFile) Size(512, 512) else Size(size.width, size.height)
+            key(item.id) {
+                LaunchedEffect(loader, item.uri, targetSize) {
+                    val request = ImageRequest.Builder(context)
+                        .data(item.uri)
+                        .size(targetSize)
+                        .build()
+                    loader.execute(request)
+                }
+            }
         }
     }
 
@@ -472,7 +469,7 @@ private fun CardDeck(
         modifier = modifier.onSizeChanged { controller.size = it },
         contentAlignment = Alignment.Center,
     ) {
-        val lastVisible = minOf(currentIndex + 2, media.lastIndex)
+        val lastVisible = minOf(currentIndex + VisibleDeckCards - 1, media.lastIndex)
         for (i in lastVisible downTo currentIndex) {
             val item = media[i]
             val depth = i - currentIndex
