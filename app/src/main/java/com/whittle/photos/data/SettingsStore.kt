@@ -46,25 +46,21 @@ class SettingsStore(context: Context) {
             ?.mapNotNullTo(HashSet()) { it.toLongOrNull() }
             ?: emptySet()
 
-    fun saveMarkedIds(ids: Set<Long>) {
-        // getStringSet's set must not be mutated, so always store a fresh copy.
-        prefs.edit().putStringSet(KEY_MARKED, ids.mapTo(HashSet()) { it.toString() }).apply()
-    }
-
     /** IDs marked "keep" (green) in the gallery / by a right-swipe, persisted across restarts. */
     fun loadKeptIds(): Set<Long> =
         prefs.getStringSet(KEY_KEPT, emptySet())?.mapNotNullTo(HashSet()) { it.toLongOrNull() } ?: emptySet()
-
-    fun saveKeptIds(ids: Set<Long>) {
-        prefs.edit().putStringSet(KEY_KEPT, ids.mapTo(HashSet()) { it.toString() }).apply()
-    }
 
     /** IDs marked "favourite" (yellow), persisted across restarts. */
     fun loadFavoritedIds(): Set<Long> =
         prefs.getStringSet(KEY_FAVORITED, emptySet())?.mapNotNullTo(HashSet()) { it.toLongOrNull() } ?: emptySet()
 
-    fun saveFavoritedIds(ids: Set<Long>) {
-        prefs.edit().putStringSet(KEY_FAVORITED, ids.mapTo(HashSet()) { it.toString() }).apply()
+    /** Save the mutually exclusive planning marks together so a file can't reload with two marks. */
+    fun saveMarks(marked: List<MediaItem>, kept: Set<Long>, favorited: List<MediaItem>) {
+        prefs.edit()
+            .putStringSet(KEY_MARKED, marked.mapTo(HashSet()) { it.id.toString() })
+            .putStringSet(KEY_KEPT, kept.mapTo(HashSet()) { it.toString() })
+            .putStringSet(KEY_FAVORITED, favorited.mapTo(HashSet()) { it.id.toString() })
+            .apply()
     }
 
     /** Bucket IDs of albums the user pinned to the top of the home screen. */

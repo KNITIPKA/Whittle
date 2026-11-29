@@ -243,9 +243,7 @@ class WhittleViewModel(app: Application) : AndroidViewModel(app) {
                 .collect { (marked, kept, favorited) ->
                     if (binRestored) {
                         withContext(Dispatchers.IO) {
-                            settingsStore.saveMarkedIds(marked.mapTo(HashSet()) { it.id })
-                            settingsStore.saveKeptIds(kept)
-                            settingsStore.saveFavoritedIds(favorited.mapTo(HashSet()) { it.id })
+                            settingsStore.saveMarks(marked, kept, favorited)
                         }
                     }
                 }
@@ -266,39 +264,55 @@ class WhittleViewModel(app: Application) : AndroidViewModel(app) {
         reloadLibrary()
     }
 
-    fun reloadLibrary() {
+    private fun reloadLibrary() {
         viewModelScope.launch {
             _state.update { it.copy(isLoading = true) }
             val media = repository.loadMedia()
-            // Grouping/sorting thousands of items is heavy — keep it off the main thread so
-            // the loading spinner stays smooth and we never risk an ANR on a big library.
-            val albums = withContext(Dispatchers.Default) {
-                buildAlbums(filteredMedia(media, _settings.value.mediaFilter))
+            val (markedIds, keptIds, favoriteIds, pinnedIds) = withContext(Dispatchers.IO) {
+                SavedLibraryMarks(
+                    settingsStore.loadMarkedIds(),
+                    settingsStore.loadKeptIds(),
+                    settingsStore.loadFavoritedIds(),
+                    settingsStore.loadPinnedAlbumIds(),
+                )
             }
-            // Rehydrate the bin + keep/favourite marks from storage: keep whatever is still in
-            // the library. The mark sets persist so the coloured states survive app restarts.
-            val mediaIds = media.mapTo(HashSet()) { it.id }
-            val savedMarkedIds = settingsStore.loadMarkedIds()
-            val restoredMarked = if (savedMarkedIds.isEmpty()) emptyList() else media.filter { savedMarkedIds.contains(it.id) }
-            val savedFav = settingsStore.loadFavoritedIds()
-            val restoredFavorited = if (savedFav.isEmpty()) emptyList() else media.filter { savedFav.contains(it.id) }
+            val marked = ArrayList<MediaItem>()
+            val kept = HashSet<Long>()
+            val favorites = ArrayList<MediaItem>()
+            if (markedIds.isNotEmpty() || keptIds.isNotEmpty() || favoriteIds.isNotEmpty()) {
+                withContext(Dispatchers.Default) {
+                    for (item in media) {
+                        if (item.id in markedIds) marked.add(item)
+                        if (item.id in keptIds) kept.add(item.id)
+                        if (item.id in favoriteIds) favorites.add(item)
+                    }
+                }
+            }
+            val albums = buildCurrentAlbums(media)
+            binRestored = true
             _state.update {
                 it.copy(
                     isLoading = false,
                     allMedia = media,
                     albums = albums,
-                    marked = restoredMarked,
-                    kept = settingsStore.loadKeptIds().intersect(mediaIds),
-                    favorited = restoredFavorited,
-                    pinnedAlbumIds = settingsStore.loadPinnedAlbumIds(),
+                    marked = marked,
+                    kept = kept,
+                    favorited = favorites,
+                    pinnedAlbumIds = pinnedIds,
                 )
             }
-            binRestored = true
             warmJxlThumbnails(media)
         }
         // Full's home dock shows how much is in the system trash, so keep that list fresh too.
         if (BuildConfig.IS_FULL) loadTrashedItems()
     }
+
+    private data class SavedLibraryMarks(
+        val marked: Set<Long>,
+        val kept: Set<Long>,
+        val favorites: Set<Long>,
+        val pinned: Set<Long>,
+    )
 
     // A background sweep that decodes a grid thumbnail for every JPEG XL file once. JXL has no
     // system thumbnails and decoding a full-size original takes seconds, so without this the
@@ -345,29 +359,34 @@ class WhittleViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private var libraryRefreshJob: Job? = null
+    private var albumPulseJob: Job? = null
+
     /** Pull-to-refresh: reload media without the full-screen loading state. */
     fun refreshLibrary() {
-        viewModelScope.launch {
+        libraryRefreshJob?.cancel()
+        libraryRefreshJob = viewModelScope.launch {
             _state.update { it.copy(isRefreshing = true) }
-            val start = System.currentTimeMillis()
-            val media = repository.loadMedia()
-            // Diff against the previous library and rebuild the album grouping off the main
-            // thread; all of this is O(n) over every photo and must not block the UI.
+            val start = android.os.SystemClock.elapsedRealtime()
             val previous = _state.value.allMedia
-            val albums = withContext(Dispatchers.Default) {
-                buildAlbums(filteredMedia(media, _settings.value.mediaFilter))
-            }
-            val changed = withContext(Dispatchers.Default) {
+            val media = repository.loadMedia()
+            val (changed, mediaIds) = withContext(Dispatchers.Default) {
                 val oldCounts = previous.groupingBy { it.bucketId }.eachCount()
                 val newCounts = media.groupingBy { it.bucketId }.eachCount()
-                newCounts.keys
+                val changedAlbums = newCounts.keys
                     .filterTo(HashSet()) { (newCounts[it] ?: 0) > (oldCounts[it] ?: 0) }
                     .also { if (media.size > previous.size) it.add(Album.ALL_ID) }
+                changedAlbums to media.mapTo(HashSet()) { it.id }
             }
-            val mediaIds = withContext(Dispatchers.Default) { media.mapTo(HashSet()) { it.id } }
             // Keep the indicator visible long enough to read as a deliberate refresh.
-            val elapsed = System.currentTimeMillis() - start
+            val elapsed = android.os.SystemClock.elapsedRealtime() - start
             if (elapsed < 700) delay(700 - elapsed)
+            val albums = buildCurrentAlbums(media)
+            if (_state.value.allMedia !== previous) {
+                // An overlapping removal updated the library after the query started.
+                refreshLibrary()
+                return@launch
+            }
             _state.update {
                 it.copy(
                     isRefreshing = false,
@@ -381,8 +400,13 @@ class WhittleViewModel(app: Application) : AndroidViewModel(app) {
                 )
             }
             warmJxlThumbnails(media)
-            delay(2000)
-            _state.update { it.copy(recentlyUpdated = emptySet()) }
+            albumPulseJob?.cancel()
+            if (changed.isNotEmpty()) {
+                albumPulseJob = viewModelScope.launch {
+                    delay(2000)
+                    _state.update { it.copy(recentlyUpdated = emptySet()) }
+                }
+            }
         }
         if (BuildConfig.IS_FULL) loadTrashedItems()
     }
@@ -433,19 +457,6 @@ class WhittleViewModel(app: Application) : AndroidViewModel(app) {
     fun mediaForAlbum(album: Album): List<MediaItem> {
         val media = filteredMedia(_state.value.allMedia, _settings.value.mediaFilter)
         return if (album.isAll) media else media.filter { it.bucketId == album.id }
-    }
-
-    @Volatile
-    private var cachedAlbumPresenceSet: Set<Long> = emptySet()
-
-    /** Whether [album] has any media under the current filter. Uses memoized lookup set updated
-     *  on background dispatchers to avoid linear main-thread scans over allMedia. */
-    fun hasMediaForAlbum(album: Album): Boolean {
-        val presence = cachedAlbumPresenceSet
-        if (presence.isNotEmpty()) {
-            return presence.contains(album.id)
-        }
-        return _state.value.albums.any { it.id == album.id && it.count > 0 }
     }
 
     /** The synthetic "All media" album for the current filter, if any media exists. */
@@ -1131,11 +1142,16 @@ class WhittleViewModel(app: Application) : AndroidViewModel(app) {
         JxlSupport.cacheMaxBytes = clamped * 1024L * 1024L
     }
 
+    private var albumFilterJob: Job? = null
+
     fun setMediaFilter(filter: MediaFilter) {
+        if (_settings.value.mediaFilter == filter) return
         mutateSettings { it.copy(mediaFilter = filter) }
-        viewModelScope.launch {
+        albumFilterJob?.cancel()
+        albumFilterJob = viewModelScope.launch {
             val media = _state.value.allMedia
             val newAlbums = withContext(Dispatchers.Default) { buildAlbums(filteredMedia(media, filter)) }
+            if (_state.value.allMedia !== media) return@launch
             _state.update { s ->
                 s.copy(albums = newAlbums, activeAlbum = s.activeAlbum?.let { a -> newAlbums.find { it.id == a.id } })
             }
@@ -1176,16 +1192,17 @@ class WhittleViewModel(app: Application) : AndroidViewModel(app) {
         MediaFilter.VideosOnly -> media.filter { it.isVideo }
     }
 
-    /**
-     * [updatePresence] false builds a throwaway view of the albums (see [albumsExcludingSorted])
-     * without disturbing the memoized "does this album have anything in it" lookup, which must
-     * keep describing the real library.
-     */
-    private fun buildAlbums(media: List<MediaItem>, updatePresence: Boolean = true): List<Album> {
-        if (media.isEmpty()) {
-            if (updatePresence) cachedAlbumPresenceSet = emptySet()
-            return emptyList()
+    private suspend fun buildCurrentAlbums(media: List<MediaItem>): List<Album> {
+        while (true) {
+            val filter = _settings.value.mediaFilter
+            val albums = withContext(Dispatchers.Default) { buildAlbums(filteredMedia(media, filter)) }
+            // A filter change during a refresh must win over the query's earlier snapshot.
+            if (_settings.value.mediaFilter == filter) return albums
         }
+    }
+
+    private fun buildAlbums(media: List<MediaItem>): List<Album> {
+        if (media.isEmpty()) return emptyList()
 
         // Single pass over the media list to gather all metadata: bucket IDs, names,
         // photo/video counts, and total sizes.
@@ -1249,16 +1266,12 @@ class WhittleViewModel(app: Application) : AndroidViewModel(app) {
         val screenshots = folders.filter { it.kind == AlbumKind.Screenshots }
         val others = folders.filter { it.kind == AlbumKind.Folder }
 
-        val result = buildList {
+        return buildList {
             add(all)
             addAll(camera)
             addAll(screenshots)
             addAll(others)
         }
-        if (updatePresence) {
-            cachedAlbumPresenceSet = result.filter { it.count > 0 }.mapTo(HashSet()) { it.id }
-        }
-        return result
     }
 
     private class AlbumStats(
