@@ -11,18 +11,27 @@ plugins {
     alias(libs.plugins.baselineprofile)
 }
 
-// Release signing credentials, kept out of the repository. Copy keystore.properties.example to
-// keystore.properties and fill it in to produce installable release APKs; without that file the
-// release build simply stays unsigned, so CI and fresh clones still build.
-val keystoreProperties = Properties().apply {
-    val file = rootProject.file("keystore.properties")
-    if (file.exists()) file.inputStream().use { load(it) }
+val signingMode = providers.gradleProperty("whittleSigning").orElse("auto").get()
+require(signingMode in setOf("auto", "release", "play-upload", "unsigned")) {
+    "whittleSigning must be auto, release, play-upload or unsigned."
 }
 
-// Only sign when all four values are actually filled in: a half-filled file (the template with
-// blank passwords, say) would otherwise fail the build at packaging with an opaque keystore error.
-val canSignRelease = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
-    .all { !keystoreProperties.getProperty(it).isNullOrBlank() }
+fun loadSigningProperties(fileName: String) = Properties().apply {
+    val propertiesFile = rootProject.file(fileName)
+    if (propertiesFile.isFile) propertiesFile.inputStream().use { load(it) }
+}
+
+val releaseProperties = if (signingMode == "auto" || signingMode == "release") {
+    loadSigningProperties("keystore.properties")
+} else Properties()
+val uploadProperties = if (signingMode == "play-upload") {
+    loadSigningProperties("play-upload.properties")
+} else Properties()
+val signingFields = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+// Existing maintainers can still use an unprefixed file with one key for both editions.
+val separateReleaseKeys = releaseProperties.stringPropertyNames().any {
+    it.startsWith("full.") || it.startsWith("safe.")
+}
 
 android {
     namespace = "com.whittle.photos"
@@ -34,8 +43,8 @@ android {
         targetSdk = 37
         // Pre-release track: versionName is the marketing string shown in Settings, versionCode is
         // derived from it (0.80 -> 80) so it stays monotonic as the number climbs towards 1.00.
-        versionCode = 80
-        versionName = "0.80"
+        versionCode = 81
+        versionName = "0.81"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {
@@ -43,6 +52,32 @@ android {
             // arm64 phones (the Pixel 9a target) and the x86_64 emulator only; drop the
             // legacy 32-bit ABIs that no current device needs.
             abiFilters += listOf("arm64-v8a", "x86_64")
+        }
+    }
+
+    signingConfigs {
+        fun readConfig(name: String, properties: Properties, prefix: String, required: Boolean) {
+            val missing = signingFields.filter { properties.getProperty(prefix + it).isNullOrBlank() }
+            if (missing.isNotEmpty()) {
+                if (required) {
+                    throw GradleException("Missing $name signing credentials for ${missing.joinToString()}.")
+                }
+                return
+            }
+            create(name) {
+                storeFile = file(properties.getProperty(prefix + "storeFile"))
+                storePassword = properties.getProperty(prefix + "storePassword")
+                keyAlias = properties.getProperty(prefix + "keyAlias")
+                keyPassword = properties.getProperty(prefix + "keyPassword")
+            }
+        }
+
+        if (signingMode == "play-upload") {
+            readConfig("playUpload", uploadProperties, prefix = "", required = true)
+        } else if (signingMode != "unsigned") {
+            val required = signingMode == "release"
+            readConfig("fullRelease", releaseProperties, if (separateReleaseKeys) "full." else "", required)
+            readConfig("safeRelease", releaseProperties, if (separateReleaseKeys) "safe." else "", required)
         }
     }
 
@@ -58,12 +93,14 @@ android {
             applicationIdSuffix = ".full"
             manifestPlaceholders["appLabel"] = "Whittle Full"
             buildConfigField("boolean", "IS_FULL", "true")
+            signingConfig = signingConfigs.findByName("fullRelease")
         }
         create("safe") {
             dimension = "edition"
             applicationIdSuffix = ".safe"
             manifestPlaceholders["appLabel"] = "Whittle Safe"
             buildConfigField("boolean", "IS_FULL", "false")
+            signingConfig = signingConfigs.findByName(if (signingMode == "play-upload") "playUpload" else "safeRelease")
         }
     }
 
@@ -92,24 +129,12 @@ android {
         }
     }
 
-    signingConfigs {
-        if (canSignRelease) {
-            create("release") {
-                storeFile = file(keystoreProperties.getProperty("storeFile"))
-                storePassword = keystoreProperties.getProperty("storePassword")
-                keyAlias = keystoreProperties.getProperty("keyAlias")
-                keyPassword = keystoreProperties.getProperty("keyPassword")
-            }
-        }
-    }
-
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
             isDebuggable = true
         }
         release {
-            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
