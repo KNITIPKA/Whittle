@@ -22,7 +22,7 @@ body:
     attributes:
       label: App version
       description: Settings → Version
-      placeholder: "0.80"
+      placeholder: "1.0"
     validations:
       required: true
 

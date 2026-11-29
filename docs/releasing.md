@@ -23,7 +23,7 @@ Submit Safe from a tagged source revision. The store description is under `fastl
 ./gradlew -PwhittleSigning=unsigned :app:assembleSafeRelease
 ```
 
-The [fdroiddata recipe draft](fdroid/com.whittle.photos.safe.yml) targets an upstream-signed reproducible build. It uses the Safe release certificate and expects the published artifact `Whittle-Safe-v0.81.apk` at tag `v0.81`. In the submission, set `commit` to the full object ID from `git rev-parse 'v0.81^{commit}'`. F-Droid has to reproduce the APK on its builders before it can distribute that artifact. F-Droid-managed signing is also available and establishes its own update path. [F-Droid reproducible builds](https://f-droid.org/docs/Reproducible_Builds/)
+The [fdroiddata recipe draft](fdroid/com.whittle.photos.safe.yml) targets an upstream-signed reproducible build. It uses the Safe release certificate and expects the published artifact `Whittle-Safe-v1.00.apk` at tag `v1.00`. In the submission, set `commit` to the full object ID from `git rev-parse 'v1.00^{commit}'`. F-Droid has to reproduce the APK on its builders before it can distribute that artifact. F-Droid-managed signing is also available and establishes its own update path. [F-Droid reproducible builds](https://f-droid.org/docs/Reproducible_Builds/)
 
 ## Google Play
 
