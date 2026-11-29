@@ -307,22 +307,20 @@ class WhittleViewModel(app: Application) : AndroidViewModel(app) {
     private var jxlWarmJob: Job? = null
 
     private fun warmJxlThumbnails(media: List<MediaItem>) {
-        if (!_settings.value.jxlEnabled) return
-        val jxl = media.filter { it.isJxl }
-        if (jxl.isEmpty()) return
         jxlWarmJob?.cancel()
+        if (!_settings.value.jxlEnabled) return
         jxlWarmJob = viewModelScope.launch(Dispatchers.IO) {
             val app = getApplication<Application>()
             val loader = SingletonImageLoader.get(app)
-            for (item in jxl) {
+            for (item in media) {
                 if (!isActive) break
+                if (!item.isJxl) continue
 
-                // Fast check: skip anything whose thumbnail (or anim marker) already exists.
+                // An animation marker doesn't imply that a grid thumbnail has been decoded.
                 val id = item.uri.lastPathSegment
                 if (id != null) {
                     val thumbFile = java.io.File(java.io.File(app.cacheDir, "jxl_thumbs"), "$id.jpg")
-                    val animFile = java.io.File(java.io.File(app.cacheDir, "jxl_previews"), "$id.anim")
-                    if (thumbFile.exists() || animFile.exists()) continue
+                    if (thumbFile.exists()) continue
                 }
 
                 while (jxlDecodeBusy) {
