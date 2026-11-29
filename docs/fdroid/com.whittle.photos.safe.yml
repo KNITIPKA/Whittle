@@ -1,0 +1,27 @@
+Categories:
+  - Multimedia
+License: GPL-3.0-only
+SourceCode: https://github.com/KNITIPKA/Whittle
+IssueTracker: https://github.com/KNITIPKA/Whittle/issues
+Changelog: https://github.com/KNITIPKA/Whittle/blob/main/CHANGELOG.md
+
+RepoType: git
+Repo: https://github.com/KNITIPKA/Whittle.git
+Binaries: https://github.com/KNITIPKA/Whittle/releases/download/v%v/Whittle-Safe-v%v.apk
+
+Builds:
+  - versionName: '0.81'
+    versionCode: 81
+    commit: v0.81
+    subdir: app
+    gradle:
+      - safe
+    gradleprops:
+      - whittleSigning=unsigned
+
+AllowedAPKSigningKeys: b9ddf30c511f1b875ab88cb0d6aa8767230cef1447b1103484bcd6668c0e8dd7
+
+AutoUpdateMode: None
+UpdateCheckMode: Tags
+CurrentVersion: '0.81'
+CurrentVersionCode: 81

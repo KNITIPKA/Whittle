@@ -1,0 +1,5 @@
+Whittle Safe helps you sort photos and videos on your device. Browse an album or open your whole library, then review one item at a time. Swipe right to keep it, left to move it to the app's bin, or down to undo your last decision.
+
+You can review and restore items in the bin before deleting them. Android asks you to confirm before Whittle deletes files from your device.
+
+Zoom in on photos, play and scrub through videos, and enable JPEG XL support in Settings. All sorting and media processing happens on your device.
