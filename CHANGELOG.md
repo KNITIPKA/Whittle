@@ -4,6 +4,16 @@ All notable changes to Whittle are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project aims at
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html) once it reaches 1.0.
 
+## 0.82 – 2026-11-30
+
+### Fixed
+
+- Keep the Sort button stable while an album grid loads.
+- Preserve the displayed image when a card moves to the front, leaves, or is restored. Downward undo requires its own gesture direction.
+- Keep video posters visible until playback can display the first frame.
+- Apply Full's queued swipe actions when leaving the deck or opening the system trash, so Android's progress panel stays out of active sorting.
+- Keep the window's color mode stable across navigation.
+
 ## 0.81 – 2026-11-29
 
 ### Fixed
