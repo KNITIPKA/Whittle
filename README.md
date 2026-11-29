@@ -1,11 +1,13 @@
 <div align="center">
-  <h1><img src="docs/readme/whittle-icon.svg" alt="" width="52" height="52" align="absmiddle"> Whittle</h1>
-  <p><strong>Sort photos and videos with a swipe.</strong></p>
+  <img src="docs/readme/whittle-icon.svg" alt="" width="92" height="92">
+  <h1>Whittle</h1>
+  <p><strong>Clean up your camera roll, one swipe at a time.</strong></p>
+  <p>Review photos and videos. Keep your favourites and clear out the rest.</p>
   <p>
     <a href="https://github.com/KNITIPKA/Whittle/releases/latest"><img src="docs/readme/download.svg" alt="Download Whittle" width="172" height="36"></a>
     <a href="#which-edition-should-i-get"><img src="docs/readme/editions.svg" alt="Compare editions" width="160" height="36"></a>
   </p>
-  <p>Android 13+ · Works offline</p>
+  <p>Android 13 or newer · Works offline</p>
 </div>
 
 ## Which edition should I get?
